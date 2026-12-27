@@ -10,5 +10,7 @@ node_modules/
 !/output/pdf/
 /output/pdf/*
 !/output/pdf/Barcoder-AB.pdf
+!/output/pdf/Barcoder-CD-10.pdf
+!/output/pdf/Barcoder-CD-Hello-600.pdf
 !/output/pdf/Barcoder-Hello-ABC.pdf
 !/output/pdf/HowToMakeBarcoder-LICENSE.txt

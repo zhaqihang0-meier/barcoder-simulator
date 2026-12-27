@@ -1235,14 +1235,14 @@
     });
   }
 
-  function exportScoreSheetPng(rows, filename, options) {
+  function scoreCanvas(rows, options) {
     options = options || {};
     const withLabels = options.withLabels !== false;
-    const scale = BARCODE_EXPORT_SCALE;
     const baseW = 900;
     const L = getScoreLayout(baseW, 880, { withLabels });
     const contentH = scoreRowsTotalHeight(L, rows) + 20;
     const baseH = Math.max(contentH, L.topPad + L.rowH + 20);
+    const scale = Math.min(BARCODE_EXPORT_SCALE, 16000/baseH, Math.sqrt(4.8e7/(baseW*baseH)));
     const c = document.createElement("canvas");
     c.width = baseW * scale;
     c.height = baseH * scale;
@@ -1251,7 +1251,11 @@
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, baseW, baseH);
     drawScoreExportRows(ctx, L, rows, options, 0, rows.length, L.topPad);
-    downloadCanvasPng(c, filename || "barcoder-score.png");
+    return c;
+  }
+
+  function exportScoreSheetPng(rows, filename, options) {
+    downloadCanvasPng(scoreCanvas(rows, options), filename || "barcoder-score.png");
   }
 
   function exportScoreSheetA4Png(rows, options) {
@@ -1524,7 +1528,7 @@
       document.querySelectorAll('input[name="bass-play-mode"]').forEach((r) => {
         r.addEventListener("change", () => {
           if (!r.checked) return;
-          if (r.value === "score") this._setBarcodeType("score");
+          if (r.value !== "barcode") this._setBarcodeType(r.value);
           else this._setBarcodeType(this._lastBarcodePreset || "wave");
         });
       });
@@ -1688,7 +1692,7 @@
       const set = (id, disabled) => document.getElementById(id).disabled = disabled;
       set("score-back", this.revision < 1);
       set("score-forward", this.revision >= this.history.length - 1);
-      for (const id of ["score-undo-note","score-clear","score-export","score-pin"]) {
+      for (const id of ["score-undo-note","score-clear","score-export","score-pin","score-to-sheet"]) {
         set(id, !this.scoreNotes.length);
       }
       document.getElementById("score-pin").setAttribute("aria-pressed", String(this.scorePinIndex >= 0));
@@ -1748,8 +1752,11 @@
 
     _syncExampleLink() {
       if (location.protocol !== "https:" && location.protocol !== "http:") return;
-      if (location.hash && !this.track.examples.has(location.hash.slice(1))) return;
-      const name = this.barcodeType === "audio" && this.track.currentExample;
+      const workspace = key=>key==="disc"||key==="sheet";
+      const current=location.hash.slice(1);
+      if (current && !workspace(current) && !this.track.examples.has(current)) return;
+      const name = workspace(this.barcodeType) ? this.barcodeType :
+        this.barcodeType === "audio" && this.track.currentExample;
       const hash = name ? "#" + name : "";
       if (location.hash !== hash) history.replaceState(history.state, "", location.pathname + location.search + hash);
     }
@@ -1891,7 +1898,8 @@
       this._releasePointer(true);
       this.track.stop();
       if (prev === "audio" && value !== prev) this._audioPreset(false);
-      if (value !== "score" && value!=="audio" && value !== prev) this._lastBarcodePreset = value;
+      const editor=value==="sheet"||value==="disc";
+      if (!editor && value !== "score" && value!=="audio" && value !== prev) this._lastBarcodePreset = value;
       if (value === "score") {
         if (prev !== "score") this._enterScoreMode();
       } else if (prev === "score") {
@@ -1920,7 +1928,7 @@
       this.visualKey=this.cycleKey="";
       this.playKey=null;
       if(value!=="image")this.imageReader=null;
-      if(value==="score") {
+      if(value==="score" || editor) {
         const pattern = document.querySelector('input[name="bass-barcode-type"]:checked');
         if (pattern) pattern.checked=false;
       }
@@ -1935,6 +1943,7 @@
       this._scorePanelKey = "";
       this._scoreEditTextKey = "";
       this._updateModePanels();
+      this.workshop?.show(value);
       if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         this.canvas.animate([{opacity:.55},{opacity:1}], {duration:180,easing:"ease-out"});
       }
@@ -2922,7 +2931,7 @@
       if (panel) panel.classList.toggle("panel--score-mode", score);
       const playBarcode = document.querySelector('input[name="bass-play-mode"][value="barcode"]');
       const playScore = document.querySelector('input[name="bass-play-mode"][value="score"]');
-      if(playBarcode)playBarcode.checked=!score&&!audio;
+      if(playBarcode)playBarcode.checked=!score&&!audio&&!["sheet","disc"].includes(this.barcodeType);
       document.getElementById("wave-hint").classList.toggle("hidden",this.barcodeType!=="wave");
       panel.dataset.mode=this.barcodeType;
       if (score || audio) {
@@ -3370,6 +3379,10 @@
 
     _loop() {
       if(!this.running)return;
+      if(this.workshop?.active) {
+        requestAnimationFrame(()=>this._loop());
+        return;
+      }
       try {
         const now=performance.now(), dt=clamp((now-this.lastTs)/1000,.001,.1);
         this.lastTs=now;
@@ -3505,6 +3518,7 @@
 
   function onLocaleChange() {
     if (!bassMode) return;
+    bassMode.workshop?.translate();
     const canvas = bassMode.canvas;
     if (canvas) canvas.setAttribute("aria-label", t("canvas.stage"));
     refreshPitchSelects();
@@ -3535,8 +3549,25 @@
     bassCanvas.setAttribute("aria-label",t("canvas.stage"));
     bassMode = new StripedBassMode(bassCanvas, barcoderPlayer);
     mountUnlock();
+    bassMode.workshop = new BarcoderWorkshop(bassMode, {
+      score:()=>bassMode.scoreNotes.length ? scoreCanvas(bassMode.scoreNotes, {
+        withLabels:document.querySelector('[name=score-export-labels]:checked').value==="with"
+      }) : null,
+      pattern:(name)=>{
+        const c=document.createElement("canvas");
+        c.width=2700; c.height=1830;
+        const ctx=c.getContext("2d");
+        ctx.scale(3,3);
+        drawBassScene(ctx,900,610,bassMode.barDensities,bassMode.globalDensity,name,null,0);
+        return c;
+      }
+    });
     bassMode.start();
-    const openLinkedExample = () => bassMode._openExample(location.hash.slice(1));
+    const openLinkedExample = () => {
+      const name=location.hash.slice(1);
+      if(name==="disc"||name==="sheet")bassMode._setBarcodeType(name);
+      else bassMode._openExample(name);
+    };
     window.addEventListener("hashchange",openLinkedExample);
     openLinkedExample();
   }

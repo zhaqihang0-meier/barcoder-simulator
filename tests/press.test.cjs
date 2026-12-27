@@ -1,0 +1,98 @@
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const G=require("../js/press-core.js");
+const {resample}=require("../js/optics.js");
+
+test("Oversized artwork fits A4 tiles with exactly a 5 mm overlap",()=>{
+  for(const [w,h] of [[300,300],[340,340],[420,297],[200,100],[1200,1200]]){
+    const {width,height,tw,th,nx,ny,overlap}=G.tiles(w,h);
+    assert.equal(overlap,5);
+    assert.ok(tw<=width-20 && th<=height-30);
+    assert.equal(G.fmt(tw*nx-overlap*(nx-1)),w);
+    assert.equal(G.fmt(th*ny-overlap*(ny-1)),h);
+  }
+  assert.equal(G.tiles(300,300).nx,2);
+  assert.equal(G.tiles(300,300).ny,2);
+});
+
+test("A finite spot averages across the seam and attenuates fine stripes",()=>{
+  const r={...G.layout(G.disc())[0],voice:{gray:Uint8Array.of(0,255,0,255)},phase:0};
+  const dry=G.revolution(r,1),soft=G.revolution(r,1,r.span/2);
+  assert.ok(Math.abs(dry[0])>.3);
+  assert.ok(soft.every(x=>Math.abs(x)<1e-6));
+});
+test("DPI fit low-passes a voice and preserves duration and original columns",()=>{
+  const gray=Uint8Array.from({length:11025},(_,i)=>i%2?255:0);
+  const r={...G.layout(G.disc())[2],voice:{gray,rate:11025}};
+  const fit=G.fitVoice(r,300,resample);
+  assert.equal(fit.gray.length,G.capacity(r,300));
+  assert.equal(fit.gray.length/fit.rate,1);
+  assert.equal(fit.original.gray,gray);
+  assert.ok(fit.gray.slice(50,-50).every(x=>Math.abs(x-127.5)<2));
+  assert.equal(G.fitVoice({...r,voice:fit},2400,resample),r.voice);
+});
+
+test("CD matches the ten tracks measured from the reference, inside out",()=>{
+  const d=G.disc(),rings=G.layout(d);
+  assert.deepEqual(rings.map(r=>r.count),[1,2,3,4,5,6,9,10,12,18]);
+  assert.equal(G.fmt(rings[0].inner),20.4);
+  assert.equal(G.fmt(rings.at(-1).outer),55.2);
+  assert.equal(G.hit(rings,0),-1);
+  for(const r of rings){
+    assert.equal(G.hit(rings,r.mid),r.i);
+    assert.equal(G.hit(rings,r.outer+.1),-1);
+    assert.equal(G.level(r,r.phase/360+.25/r.count),0);
+    assert.equal(G.level(r,r.phase/360+.75/r.count),255);
+    assert.equal((G.paths(r).match(/M/g)||[]).length,r.count);
+    const pcm=G.revolution(r,1);
+    const cycles=pcm.reduce((n,x,i)=>n+(x>0&&pcm[(i+1)%pcm.length]<0),0);
+    assert.equal(cycles,r.count);
+  }
+});
+
+test("FanHarp count, arc and relative radial width survive resizing",()=>{
+  const rings=G.layout(G.disc("fan",340,8));
+  assert.deepEqual(rings.map(r=>r.count),[24,27,30,32,36,40,45,48]);
+  for(const r of rings){
+    assert.ok(Math.abs(r.span/3-r.length*r.count)<1e-9);
+    assert.equal(r.height,r.pitch*.8);
+  }
+});
+test("Hole, hub, rim and all ring boundaries remain ordered for extreme inputs",()=>{
+  for(const size of [40,80,120,420])for(const count of [1,24]) {
+    const d=G.validate({...G.disc(),size,count,bore:500,first:600,margin:600});
+    let outer=d.bore/2;
+    for(const r of G.layout(d)){
+      assert.ok(outer<r.inner && r.inner<r.outer && r.outer<d.size/2);
+      outer=r.outer;
+    }
+  }
+});
+
+test("Clockwise reads original grayscale in order and reverse traverses the same marks",()=>{
+  const gray=Uint8Array.of(1,253,30,110,245,253,2,6);
+  const r={...G.layout(G.disc())[0],phase:0,voice:{gray}};
+  const fwd=G.revolution(r,1),rev=G.revolution(r,-1);
+  assert.deepEqual(fwd,rev.reverse());
+  const avg=gray.reduce((a,b)=>a+b)/gray.length;
+  for(let i=0;i<gray.length;i++){
+    assert.equal(G.level(r,-(i+.5)/gray.length),gray[i]);
+    assert.ok(Math.abs(fwd[i]-(gray[i]-avg)*.34/127.5)<1e-6);
+  }
+  assert.match(G.paths(r),/fill="#fdfdfd"/);
+  assert.equal((G.paths(r).match(/M/g)||[]).length,gray.length);
+  r.phase=90;
+  assert.equal(G.level(r,.25-.5/gray.length),1);
+});
+test("Printed artwork uses mm dimensions, proper rotation and optional cut guides",()=>{
+  const d=G.disc();
+  const svg=G.svg(120,120,G.discArt(d));
+  assert.match(svg,/width="120mm" height="120mm"/);
+  assert.match(svg,/<circle r="7.5"/);
+  assert.doesNotMatch(G.discArt(d,false),/stroke/);
+  const item={x:10,y:10,w:30,h:10,angle:90,asset:{url:"data:image/png;base64,AA"}};
+  assert.deepEqual([G.bounds(item).x,G.bounds(item).bottom],[20,30]);
+  assert.match(G.sheetArt({items:[item]}),/translate\(25 15\) rotate\(90\) translate\(-15 -5\)/);
+  assert.deepEqual(G.printSize(210,297,300),{width:2480,height:3508,valid:true});
+  assert.equal(G.printSize(420,420,1200).valid,false);
+});

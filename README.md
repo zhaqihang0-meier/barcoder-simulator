@@ -14,6 +14,31 @@
 
 界面支持 **简体中文 / 繁體中文 / English / Español / 日本語**（页头语言切换）。
 
+## [条码画布](https://zhaqihang0-meier.github.io/barcoder-simulator/#sheet)
+
+在乐谱、语音或转盘页选择「放入画布」。也可以拖入多张图片，添加等距条纹、滑音、扇形或示例语音。加入时会保留当时的图案。修改原稿后可再次放入，方便并排试印不同版本。
+
+- 纸张支持 A3、A4、A5、Letter、100 × 150 mm 和自定义尺寸。拖动图案定位，拉四角缩放，或直接输入毫米数和角度。网格、吸附间距均为 5 mm。转盘和声轨过大时会先缩小，可选「原尺寸」恢复。
+- 在图层列表选中被遮住的图案。方向键移动 1 mm，按住 Shift 移动 5 mm。Ctrl / ⌘ + D 复制，Delete 删除，Ctrl / ⌘ + Z 撤销，加 Shift 重做。
+- 「送去演奏」能直接试扫合成图。PNG 含 DPI 信息，SVG 保留毫米尺寸，嵌入的照片和乐谱仍为位图。网格、选框和扫描光点不进入图纸。页面刷新会清空编辑状态，请提前导出。
+
+## [条码转盘](https://zhaqihang0-meier.github.io/barcoder-simulator/#disc)
+
+先试「十环原型」或「风扇琴」，启动后拖动红色光点跨环演奏。环按从内到外编号，环间留白静音。转盘聚焦时可按空格启停，↑ / ↓ 换环，Esc 停止。十环布局参考 [hide63414 的转盘演示](https://x.com/hide63414/status/1581655679999148032)及配套图案。风扇琴预设沿用 FanHarp 的内外环排布。
+
+- 盘径 40–420 mm，支持 1–24 环。点环号，调整每圈条数、黑弧长、径向宽度和起始角度。黑弧长在环的中线测量，与黑条占比联动。规则环的基频为每圈条数 × RPM ÷ 60。高速预览会减弱闪烁，音频按原始条纹计算。
+- 选「语音唱片」可以直接试三个示例。也可以从「语音转条码」放入转盘，或为选中环导入音频或横向条码图。每圈一句，顺时针正放，反转倒放。所有环共用转速，点「匹配原速」按选中环的时长设置转速。
+- 在「盘面设置」中调整光点切向宽度，可试听有限光点平均相邻灰度列的效果。0 mm 表示理想单点。界面估算内缘每列至少占一个打印点所需的 DPI。选「适配打印密度」会先滤掉部分高频，再按所选 DPI 减少此环的列数。时长保持不变，可恢复原始列。实际表现还取决于打印机、纸张和光头。
+
+### 试印
+
+先用 A4 纸按 100% 打印，关闭适合页面和页眉页脚，核对纸上的 50 mm 标尺。两份示例外径 120 mm，中心孔 15 mm。
+
+1. [十环 CD 图纸](output/pdf/Barcoder-CD-10.pdf) 从内到外依次为 1、2、3、4、5、6、9、10、12、18 条。模拟 300 RPM 时，最外环为 90 Hz。
+2. [Hello 语音 CD 图纸](output/pdf/Barcoder-CD-Hello-600.pdf) 将原图 7441 列适配到 600 DPI，得到 6307 列。扫描半径取约 48.5 mm，顺时针约 88.9 RPM 对应原速。
+
+大幅图纸可以「A4 拼接」打印。按 X、Y 页码排列，沿虚线裁边，再对准相邻页 5 mm 的重复图案。选择直接打印时，直径不超过 190 mm 的圆盘使用 A4，至 277 mm 使用 A3，更大尺寸使用自定义纸张。网页中的 RPM 仅用于声音模拟。
+
 ---
 
 ## 本地运行
@@ -36,6 +61,7 @@
 | `js/app.js` | 交互、条纹绘制与乐谱 |
 | `js/scanner.js` | 扫描轨迹、光点与响应模拟、振镜音频循环 |
 | `js/optics.js` · `js/track.js` | 灰度声轨、单点手扫、反向读图、实物分条打印 |
+| `js/press-core.js` · `js/press-ui.js` · `js/workshop.js` | 画布排版、转盘几何、光电读码及印刷导出 |
 | `js/i18n.js` | 多语言文案 |
 | `css/style.css` | 样式 |
 | `start.bat` | Windows 本地服务器快捷启动 |
@@ -89,7 +115,7 @@
 
 ### 开发验证
 
-在仓库根目录运行 `node --test tests/optics.test.cjs tests/scanner.test.cjs` 可检查信号处理。安装 Chrome 和 Playwright 后，运行 `node tests/browser.cjs` 可验证三张内置示例与原图的灰度和音频是否一致，并检查手扫、导出与回读。
+在仓库根目录运行 `node --test tests/*.test.cjs` 检查信号处理与印刷几何。安装 Chrome 和 Playwright 后，运行 `node tests/browser.cjs` 和 `node tests/workshop.cjs` 检查手扫、语音、乐谱、转盘音频、跨页操作、导出与打印分页。
 
 三张示例原图及试扫 PDF 所用的 Hello 条码来自 [hide63414/HowToMakeBarcoder](https://github.com/hide63414/HowToMakeBarcoder/tree/main/Barcodes)，参见[原项目的 MIT 许可证](output/pdf/HowToMakeBarcoder-LICENSE.txt)。原图放在 `examples/`，`js/examples.js` 内嵌每张图中央一行的灰度列，方便解压后离线演奏。
 

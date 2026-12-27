@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Barcoder — 条纹贝斯</title>
   <link rel="stylesheet" href="css/style.css?v=voices-1">
+  <link rel="stylesheet" href="css/press.css">
 </head>
 <body>
   <header class="mast">
@@ -19,6 +20,8 @@
       <label class="play-mode-option"><input type="radio" name="bass-play-mode" value="barcode" checked><span data-i18n="play.barcode">条码演奏</span></label>
       <label class="play-mode-option"><input type="radio" name="bass-barcode-type" value="audio"><span data-i18n="bar.audio">语音转条码</span></label>
       <label class="play-mode-option play-mode-option--score"><input type="radio" name="bass-play-mode" value="score"><span data-i18n="play.score">乐谱编写</span></label>
+      <label class="play-mode-option"><input type="radio" name="bass-play-mode" value="sheet"><span data-press="sheet">条码画布</span></label>
+      <label class="play-mode-option"><input type="radio" name="bass-play-mode" value="disc"><span data-press="disc">条码转盘</span></label>
     </nav>
     <div class="tools">
       <button class="icon" id="manual-open" data-i18n-title="ui.help" aria-label="Help"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9.1 9a3 3 0 1 1 4 2.8c-1 .4-1.1 1-1.1 2.2M12 16v1.8"/></svg></button>
@@ -49,6 +52,8 @@
     <p data-i18n="hint.audio"></p>
     <h3 data-i18n="play.score"></h3>
     <p data-i18n="hint.score"></p>
+    <h3 data-press="sheet"></h3><p data-press="hint"></p>
+    <h3 data-press="disc"></h3><p data-press="point"></p>
     <p class="muted" data-i18n="ui.helpKeys"></p>
   </dialog>
   <main id="panel-bass">
@@ -65,6 +70,7 @@
           <button id="score-back" type="button" class="btn btn-secondary" data-i18n="ui.undo"></button>
           <button id="score-forward" type="button" class="btn btn-secondary" data-i18n="ui.redo"></button>
           <button id="score-pin" type="button" class="btn btn-secondary" data-i18n="ui.pin"></button>
+          <button id="score-to-sheet" type="button" class="btn" data-press="toSheet"></button>
           <button id="score-up" class="icon" aria-label="↑">↑</button><button id="score-down" class="icon" aria-label="↓">↓</button>
         </div>
         <div id="track-controls" class="hidden" role="group">
@@ -113,6 +119,8 @@
             <button type="button" class="btn btn-secondary" id="bass-audio-export" data-i18n="bar.audioExport" disabled>导出 PNG</button>
             <button type="button" class="btn btn-secondary" id="bass-audio-print" data-i18n="bar.print" disabled>分条打印 A4</button>
             <button type="button" class="btn btn-secondary" id="gray-compare" data-i18n="tone.compare" disabled>打印对照条</button>
+            <button type="button" class="btn btn-secondary" id="track-to-sheet" data-press="toSheet"></button>
+            <button type="button" class="btn btn-secondary" id="track-to-disc" data-press="toDisc"></button>
           </div>
           <p class="control-note" id="bass-audio-status" role="status" data-i18n="bar.audioEmpty">未选择音频</p>
       </div>
@@ -405,6 +413,7 @@
       </div></details></div>
     </aside>
   </main>
+  <main id="workshop" hidden></main>
   <footer class="site-footer">
     <p class="site-author">
       <span data-i18n="meta.authorBy">by</span>
@@ -416,9 +425,12 @@
   </footer>
   <script src="js/scanner.js"></script>
   <script src="js/i18n.js?v=voices-1"></script>
-  <script src="js/optics.js"></script>
+  <script src="js/optics.js?v=press-1"></script>
   <script src="js/examples.js"></script>
   <script src="js/track.js?v=voices-1"></script>
-  <script src="js/app.js?v=voices-1" defer></script>
+  <script src="js/press-core.js"></script>
+  <script src="js/press-ui.js"></script>
+  <script src="js/workshop.js"></script>
+  <script src="js/app.js?v=press-1" defer></script>
 </body>
 </html>

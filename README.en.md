@@ -14,6 +14,14 @@ Choose a phrase and drag from left to right across the strip. Aim for 0.675 s fo
 
 The UI is available in **简体中文 / 繁體中文 / English / Español / 日本語** (language bar in the header).
 
+## [Canvas](https://zhaqihang0-meier.github.io/barcoder-simulator/#sheet) and [Turntable](https://zhaqihang0-meier.github.io/barcoder-simulator/#disc)
+
+Send a score, strip or disc to the canvas, or drop images onto the paper. Drag to position, resize from a corner or enter dimensions in mm. Use the layer list to select covered objects. Export a self-contained SVG, a PNG with DPI metadata or a printout before reloading. “Play sheet” sends the layout back to the scanner.
+
+Start the platter and move the red spot between tracks. The ten-ring preset follows [hide63414’s disc](https://x.com/hide63414/status/1581655679999148032). Each regular track produces bars per turn × RPM ÷ 60 Hz. Voice tracks play one phrase per revolution, forward when turning clockwise. All tracks share the same RPM. “Original speed” matches the selected clip. “Fit to DPI” filters and reduces columns while preserving duration.
+
+Print the [ten-ring CD](output/pdf/Barcoder-CD-10.pdf) or [600 DPI Hello disc](output/pdf/Barcoder-CD-Hello-600.pdf) on A4 at 100%. Check the 50 mm scale. Hello plays at its original speed at about 88.9 RPM clockwise with the spot 48.5 mm from the centre. Larger prints can use A4 tiles with 5 mm overlap.
+
 ---
 
 ## Run locally

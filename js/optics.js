@@ -295,7 +295,25 @@
     ], { type: "image/png" });
   }
 
-  const api = { resample, mapGray, encode, centerRow, lineReader, rasterReader, spotReader, trace, Needle, png };
+  // Canvas encoders often default to 96 dpi. Set the intended paper scale
+  // explicitly, preserving the compressed pixels and all other PNG chunks.
+  async function printPNG(canvas,dpi) {
+    const file=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
+    if(!file) throw new Error("PNG");
+    const bytes=await file.arrayBuffer(), view=new DataView(bytes);
+    const ppm=Math.round(dpi/0.0254);
+    const parts=[bytes.slice(0,8)];
+    for(let i=8;i<bytes.byteLength;) {
+      const end=i+12+view.getUint32(i);
+      const tag=view.getUint32(i+4);
+      if(tag!==0x70485973)parts.push(file.slice(i,end)); // pHYs
+      if(tag===0x49484452)parts.push(...chunk("pHYs",new Uint8Array([...integer(ppm),...integer(ppm),1])));
+      i=end;
+    }
+    return new Blob(parts,{type:"image/png"});
+  }
+
+  const api = { resample, mapGray, encode, centerRow, lineReader, rasterReader, spotReader, trace, Needle, png, printPNG };
   if (typeof module !== "undefined") module.exports = api;
   else root.BarcoderOptics = api;
 })(globalThis);
