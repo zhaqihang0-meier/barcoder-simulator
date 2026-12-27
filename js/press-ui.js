@@ -66,7 +66,7 @@ uniform|宽度与占比应用到全部环|寬度與占比套用到全部環|Appl
 point|按住盘面来回搓碟，手停声停。自动旋转时，松手恢复原速。拖动红点可切换环。|按住盤面來回搓碟，手停聲停。自動旋轉時，放手恢復原速。拖曳紅點可切換環。|Drag the disc to scratch in either direction. Release to resume the motor. Drag the red dot to switch rings.|Gira el disco en ambos sentidos. Suelta para reanudar el motor. Arrastra el punto rojo para cambiar de anillo.|盤を押して前後に回します。手を離すと自動回転に戻ります。赤い点を動かしてリングを選べます。
 scratch|手动搓碟|手動搓碟|Scratch|Scratch|スクラッチ
 pick|换环|換環|Move head|Cambiar pista|リング選択
-keys|按环号旁的键切换，搓碟时也能换环。|按環號旁的鍵切換，搓碟時也能換環。|Press the key beside a ring to switch while scratching.|Pulsa la tecla junto al anillo mientras giras el disco.|番号の横のキーで演奏中も切り替えられます。
+keys|按环号旁的键换环。在盘面上滚动滚轮调速，上滚加速，下滚减速。|按環號旁的鍵換環。在盤面上滾動滾輪調速，上滾加速，下滾減速。|Use the keys to switch rings. Scroll up over the deck to speed up or down to slow down.|Usa las teclas para cambiar de anillo. Sobre el plato, gira la rueda hacia arriba para acelerar o hacia abajo para frenar.|番号の横のキーでリングを切り替えます。盤上でホイールを上に回すと加速、下に回すと減速します。
 hands|一手搓碟，另一只手点按或滑过环号换轨。|一手搓碟，另一隻手點按或滑過環號換軌。|Scratch with one hand and slide over the ring numbers with the other.|Gira con una mano y desliza la otra por los números.|片手で盤を回し、もう片方で番号をなぞって切り替えます。
 scratchHint|按住盘面来回转动，拖动红点换环。|按住盤面來回轉動，拖曳紅點換環。|Drag the platter back and forth. Move the red dot to switch rings.|Gira el disco. Mueve el punto rojo para cambiar de anillo.|盤を前後に回します。赤い点でリングを選べます。
 pickHint|在盘面上滑动光点，启动后连续读码。|在盤面上滑動光點，啟動後連續讀碼。|Drag across rings and start the motor to scan.|Desliza el punto por los anillos e inicia el motor.|光点を動かし、回転を開始して読み取ります。

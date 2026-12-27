@@ -62,7 +62,7 @@ async function desktop(b){
     return [curves.length,Math.max(...a)-Math.min(...a),Math.abs(a[0]-b[0]),Math.abs(a.at(-1)-b.at(-1))];
   });
   assert.ok(motion[0]>=8&&motion[1]>.04&&motion[2]<.001&&motion[3]<.001,JSON.stringify(motion));
-  await p.waitForTimeout(230);
+  await p.waitForFunction(()=>meter.context.currentTime>curves.at(-1).time+curves.at(-1).duration+.2);
   assert.equal(await p.textContent("#p-speed-read"),"0");
   const idle=await p.evaluate(()=>{
     const data=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(data);
@@ -75,6 +75,20 @@ async function desktop(b){
   await p.click("#p-reference");
   await p.click("#p-reverse");await p.click("#p-play");
   await p.waitForFunction(()=>motors.length===1);
+  const deck=await p.locator(".p-deck").boundingBox();
+  const scroll=await p.evaluate(()=>scrollY);
+  await p.mouse.move(deck.x+8,deck.y+8);
+  await p.mouse.wheel(0,-100);
+  await p.waitForFunction(()=>+document.querySelector("#p-rpm").value===315);
+  assert.ok(await p.evaluate(()=>{
+    const src=motors[0].source;
+    return Math.abs(src.playbackRate.value/src.buffer.duration-5.25)<.001;
+  }));
+  await move(.65);
+  await p.mouse.wheel(0,100);
+  await p.waitForFunction(()=>+document.querySelector("#p-rpm").value===300);
+  assert.equal(await p.evaluate(()=>scrollY),scroll);
+  console.log("Wheel speed, active audio rate and scroll containment OK");
   await move(.65);await p.mouse.down();
   await move(.71);
   for(const [key,n] of [["1","01"],["q","06"],["t","10"],["r","09"]]){
@@ -108,6 +122,9 @@ async function desktop(b){
   await p.click("#p-scratch");await move(.5);await p.mouse.down();
   await p.keyboard.press("Escape");assert.equal(await pressed(),0);
   await p.mouse.up();
+  await p.mouse.move(5,300);
+  await p.mouse.wheel(0,100);
+  await p.waitForFunction(()=>scrollY>0);
   await p.close();
   console.log("Mouse scratch, seam, voice return, idle silence, key changes, motor handoff and Escape OK");
 }

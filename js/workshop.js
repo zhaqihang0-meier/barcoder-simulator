@@ -441,6 +441,15 @@
       input("spot",n=>{this.spot=n;set("spot",n);this.sound();});
       el("rate").oninput=()=>this.speed(Math.pow(3600,Number(el("rate").value)/1000));
       input("rpm",n=>this.speed(n));
+      this.wheel.closest(".p-deck").addEventListener("wheel",e=>{
+        if(e.ctrlKey||e.metaKey||!e.deltaY||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;
+        e.preventDefault();
+        // Normalise mouse notches and fractional trackpad movement. Equal
+        // travel in the opposite direction restores the previous speed.
+        const unit=e.deltaMode===1?1/3:e.deltaMode===2?1:1/100;
+        const steps=clamp(-e.deltaY*unit,-6,6);
+        this.speed(this.rpm*Math.pow(1.05,steps));
+      },{passive:false});
       on("speeds",n=>n==="custom"?el("rpm").focus():this.speed(+n));
       el("volume").oninput=()=>{
         by("master-volume").value=el("volume").value;
