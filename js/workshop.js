@@ -492,24 +492,61 @@
         if(!track.gray||track.revision===revision)return this.host.notice(t("error"));
         this.bindTrack("current");
       });
-      let pointer;
-      const pick=e=>{
-        const box=this.wheel.getBoundingClientRect();
-        const x=(e.clientX-box.left)/box.width-.5,y=(e.clientY-box.top)/box.height-.5;
-        const radius=Math.hypot(x,y)*this.d.size;
-        const i=G.hit(this.rings,radius);
-        this.head=mod(Math.atan2(x,-y)/tau);
-        this.tip=radius;
-        this.select(i);
+      const compact=matchMedia("(max-width:940px),(pointer:coarse)");
+      const gesture=mode=>{
+        this.wheel.dataset.gesture=mode;
+        for(const id of ["scratch","pick"])el(id).setAttribute("aria-pressed",String(mode===id));
+        const hint=compact.matches&&mode==="scratch"?"hands":mode+"Hint";
+        el("gesture-hint").dataset.press=hint;
+        put("gesture-hint",t(hint));
+        this.wheel.setAttribute("aria-label",t(mode));
       };
+      compact.addEventListener("change",()=>gesture(this.wheel.dataset.gesture));
+      for(const mode of ["scratch","pick"])action(mode,()=>gesture(mode));
+      gesture("scratch");
+      for(const id of ["lanes","pads"])this.bindPads(el(id));
+      this.wheel.oncontextmenu=e=>e.preventDefault();
       this.wheel.onpointerdown=e=>{
-        if(pointer!=null||e.button!==0)return;
+        if(this.grip&&e.pointerType==="touch"&&this.second==null){
+          e.preventDefault();
+          this.second=e.pointerId;
+          this.wheel.setPointerCapture(e.pointerId);
+          this.secondFinger(e);
+          return;
+        }
+        if(this.pointer!=null||e.button!==0)return;
+        e.preventDefault();
+        this.wheel.focus({preventScroll:true});
         this.wheel.setPointerCapture(e.pointerId);
-        pointer=e.pointerId;pick(e);
+        this.pointer=e.pointerId;
+        const box=this.wheel.getBoundingClientRect(),p=this.position(e,box);
+        const radius=(this.tip??this.reader.mid)/this.d.size,angle=this.head*tau;
+        const distance=Math.hypot(p.x-radius*Math.sin(angle),p.y+radius*Math.cos(angle))*box.width;
+        if(this.wheel.dataset.gesture==="pick"||distance<=(e.pointerType==="touch"?20:11)){
+          this.pick(p);return;
+        }
+        this.beginScratch(p);
       };
-      this.wheel.onpointermove=e=>{if(e.pointerId===pointer)pick(e);};
-      this.wheel.onpointerup=this.wheel.onpointercancel=this.wheel.onlostpointercapture=e=>{
-        if(pointer===e.pointerId)pointer=null;
+      this.wheel.onpointermove=e=>{
+        if(e.pointerId===this.second)return this.secondFinger(e);
+        if(e.pointerId!==this.pointer)return;
+        const box=this.wheel.getBoundingClientRect();
+        if(!this.grip){this.pick(this.position(e,box));return;}
+        const events=e.getCoalescedEvents?.();
+        for(const point of events?.length?events:[e])this.scrub(this.position(point,box));
+      };
+      this.wheel.onpointerup=e=>{
+        if(e.pointerId===this.second){this.second=null;return;}
+        if(this.pointer!==e.pointerId)return;
+        const p=this.position(e,this.wheel.getBoundingClientRect());
+        if(this.grip)this.scrub(p);
+        const tap=this.grip&&!this.running&&!this.grip.moved&&!this.grip.switched&&p.time-this.grip.start.time<220;
+        this.endPointer();
+        if(tap)this.pick(p);
+      };
+      this.wheel.onpointercancel=this.wheel.onlostpointercapture=e=>{
+        if(this.second===e.pointerId)this.second=null;
+        if(this.pointer===e.pointerId)this.endPointer(true);
       };
       this.wheel.onkeydown=e=>{
         if(e.key===" "){e.preventDefault();if(!e.repeat)this.toggle();}
@@ -518,8 +555,137 @@
         }
       };
     }
+    bindPads(grid){
+      let id=null;
+      const press=button=>{
+        const pad=button?.closest("button[data-lane]");
+        if(pad&&grid.contains(pad))this.select(+pad.dataset.lane,true);
+      };
+      grid.onpointerdown=e=>{
+        if(id!=null||e.button!==0)return;
+        e.preventDefault();
+        grid.setPointerCapture(e.pointerId);
+        id=e.pointerId;
+        press(e.target);
+      };
+      grid.onpointermove=e=>{
+        if(e.pointerId===id)press(document.elementFromPoint(e.clientX,e.clientY));
+      };
+      grid.onpointerup=grid.onpointercancel=grid.onlostpointercapture=e=>{
+        if(e.pointerId===id)id=null;
+      };
+      grid.onclick=e=>{if(e.detail===0)press(e.target);};
+      grid.oncontextmenu=e=>e.preventDefault();
+    }
+    secondFinger(e){
+      if(!this.grip)return;
+      const p=this.position(e,this.wheel.getBoundingClientRect());
+      const i=G.hit(this.rings,Math.hypot(p.x,p.y)*this.d.size);
+      if(i>=0)this.select(i,true);
+    }
+    showPads(grid,keys){
+      const cols=this.d.count<=5?this.d.count:keys?5:Math.ceil(this.d.count/Math.ceil(this.d.count/6));
+      grid.style.gridTemplateColumns="repeat("+cols+",minmax(0,1fr))";
+      while(grid.childElementCount>this.d.count)grid.lastChild.remove();
+      this.rings.forEach((lane,i)=>{
+        let b=grid.children[i];
+        if(!b){
+          b=document.createElement("button");
+          b.type="button";
+          b.dataset.lane=i;
+          b.textContent=String(i+1).padStart(2,"0");
+          if(keys){
+            const kbd=document.createElement("kbd");
+            kbd.textContent=G.ringKeys[i];
+            b.append(kbd);
+            b.setAttribute("aria-keyshortcuts",G.ringKeys[i]);
+          }
+          grid.append(b);
+        }
+        b.title=lane.voice?.name || lane.count+" ×";
+        b.setAttribute("aria-pressed",String(!this.gap&&i===this.index));
+      });
+    }
+    position(e,box){
+      return {x:(e.clientX-box.left)/box.width-.5,y:(e.clientY-box.top)/box.height-.5,
+        time:e.timeStamp,width:box.width};
+    }
+    pick(p){
+      this.head=mod(Math.atan2(p.x,-p.y)/tau);
+      this.tip=Math.min(this.d.size/2,Math.hypot(p.x,p.y)*this.d.size);
+      this.select(G.hit(this.rings,this.tip));
+    }
+    beginScratch(p){
+      this.freeze();
+      this.silence();
+      const grip=this.grip={start:p,prev:p,position:this.rotation,rpm:0,last:0};
+      this.wheel.dataset.grip="";
+      // Unlock within the pointer gesture, including the first touch on iOS.
+      root.__barcoderUnlock().then(()=>{
+        if(this.grip===grip&&!grip.needle)this.connectNeedle();
+      }).catch(()=>this.host.notice(t("error")));
+      this.connectNeedle();
+      if(!this.running)this.animate();
+    }
+    connectNeedle(){
+      const g=this.grip,player=this.host.bass.player;
+      if(!g)return;
+      // Join the next ring to the last queued sample, even when several
+      // keyboard changes arrive within a single audio scheduling interval.
+      const tail=g.needle?.end||0;
+      g.needle?.stop(!player.enabled);
+      g.needle=null;
+      if(this.gap||!player.ready||!player.enabled)return;
+      const read=G.circularReader(this.loopBuffer(1).getChannelData(0));
+      g.needle=new BarcoderOptics.Needle(player.ctx,player.master,read,
+        {x:g.position-this.head,y:0,time:g.prev.time},{gain:1,highpass:18,lookahead:.018});
+      g.needle.end=tail;
+    }
+    scrub(p){
+      const g=this.grip;
+      if(!g.moved){
+        if(Math.hypot(p.x-g.start.x,p.y-g.start.y)*p.width<2)return;
+        g.moved=true;
+      }
+      const delta=G.scratchStep(g.prev,p),dt=p.time-g.prev.time;
+      if(delta&&this.gap)this.select(this.index,true);
+      g.prev=p;
+      if(!delta)return;
+      // Retain whole turns for sound. Wrapping the input before interpolating
+      // would play almost a full revolution backwards at the twelve mark.
+      g.position+=delta;
+      this.rotation=mod(g.position);
+      g.needle?.move({x:g.position-this.head,y:0,time:p.time});
+      const now=performance.now();
+      const rpm=60000*delta/(dt>85?1000/60:Math.max(dt,1));
+      // Only the numeric readout is smoothed. Audio follows the actual path.
+      const blend=now-g.last>75||g.rpm*rpm<=0?1:1-Math.exp(-Math.max(dt,1)/28);
+      g.rpm+=(rpm-g.rpm)*blend;
+      g.last=now;
+    }
+    endPointer(cancel=false){
+      const id=this.pointer;
+      this.pointer=null;
+      this.second=null;
+      if(id!=null&&this.wheel.hasPointerCapture(id))this.wheel.releasePointerCapture(id);
+      const g=this.grip;
+      if(!g)return;
+      this.grip=null;
+      delete this.wheel.dataset.grip;
+      g.needle?.stop(cancel);
+      if(this.running){
+        // Let the final few milliseconds of hand motion reach the speaker
+        // before resuming the motor at the exact release angle.
+        this.since=Math.max(this.host.bass.player.ctx.currentTime,cancel?0:g.needle?.end||0);
+        this.sound();
+      }else cancelAnimationFrame(this.frame);
+      this.transport();
+      this.draw();
+    }
     select(i,center=false) {
       const old=this.index,wasGap=this.gap;
+      if(center&&!wasGap&&old===i&&this.tip==null)return;
+      if(this.grip)this.grip.switched=true;
       this.gap=i<0;
       if(!this.gap)this.index=i;
       if(center)this.tip=null;
@@ -530,8 +696,8 @@
     // Unwrapped time is measured on the audio clock. Rebase before changing
     // direction or RPM, never by counting animation frames.
     turn(){
-      if(!this.running)return this.rotation;
-      return mod(this.rotation+(this.host.bass.player.ctx.currentTime-this.since)*this.dir*this.rpm/60);
+      if(!this.running||this.grip)return this.rotation;
+      return mod(this.rotation+Math.max(0,this.host.bass.player.ctx.currentTime-this.since)*this.dir*this.rpm/60);
     }
     freeze(){
       if(!this.running)return;
@@ -547,6 +713,7 @@
     }
     async toggle(){
       if(this.running){this.stop();return;}
+      if(this.grip)this.endPointer(true);
       const ticket=++this.ticket;
       try {
         const ctx=await root.__barcoderUnlock();
@@ -556,13 +723,14 @@
         this.blurred=this.movingImage();
         this.transport();
         this.sound();
-        this.animate();
+        if(!this.grip)this.animate();
       }catch{this.stop();this.host.notice(t("error"));}
     }
     stop(){
       this.ticket=(this.ticket||0)+1;
-      if(!this.running)return;
+      if(!this.running&&this.pointer==null)return;
       this.freeze();this.running=false;
+      this.endPointer(true);
       cancelAnimationFrame(this.frame);
       this.silence();
       this.transport();
@@ -576,19 +744,23 @@
       src.stop(now+.018);
       this.node=null;
     }
-    sound(){
-      const player=this.host.bass.player;
-      this.silence();
-      if(!this.running||this.gap||!player.enabled)return;
-      const ctx=player.ctx;
-      const {reader,dir,spot}=this;
+    loopBuffer(dir){
+      const {reader,spot}=this,ctx=this.host.bass.player.ctx;
       if(this.cache?.reader!==reader||this.cache.dir!==dir||this.cache.spot!==spot){
         const pcm=G.revolution(reader,dir,spot);
         const buffer=ctx.createBuffer(1,pcm.length,ctx.sampleRate);
         buffer.copyToChannel(pcm,0);
         this.cache={reader,dir,spot,buffer};
       }
-      const buf=this.cache.buffer;
+      return this.cache.buffer;
+    }
+    sound(){
+      const player=this.host.bass.player;
+      this.silence();
+      if(this.grip)return this.connectNeedle();
+      if(!this.running||this.gap||!player.enabled)return;
+      const ctx=player.ctx,buf=this.loopBuffer(this.dir);
+      const at=Math.max(ctx.currentTime,this.since);
       const src=ctx.createBufferSource(),gain=ctx.createGain(),hp=ctx.createBiquadFilter();
       hp.type="highpass";hp.frequency.value=18;hp.Q.value=-3;
       src.buffer=buf;src.loop=true;
@@ -596,12 +768,12 @@
       gain.gain.value=0;
       src.connect(hp).connect(gain).connect(player.master);
       src.onended=()=>{src.disconnect();hp.disconnect();gain.disconnect();};
-      gain.gain.setTargetAtTime(1,ctx.currentTime,.002);
-      src.start(ctx.currentTime,mod((this.turn()-this.head)*this.dir)*buf.duration);
+      gain.gain.setTargetAtTime(1,at,.002);
+      src.start(at,mod((this.turn()-this.head)*this.dir)*buf.duration);
       this.node={src,gain};
     }
     animate(){
-      if(!this.running)return;
+      if(!this.running&&!this.grip)return;
       this.draw();
       this.frame=requestAnimationFrame(()=>this.animate());
     }
@@ -670,7 +842,7 @@
       ctx.clearRect(0,0,n,n);
       ctx.save();ctx.translate(n/2,n/2);
       ctx.save();ctx.rotate(tau*angle);
-      ctx.drawImage(this.running?this.blurred:this.image,-n/2,-n/2);
+      ctx.drawImage(this.running&&!this.grip?this.blurred:this.image,-n/2,-n/2);
       ctx.fillStyle="#151515";
       ctx.fillRect(-3,-n/2,6,22);
       ctx.restore();
@@ -686,10 +858,18 @@
       ctx.shadowBlur=0;ctx.fillStyle="#fff";
       ctx.beginPath();ctx.arc(0,-pos,5,0,tau);ctx.fill();
       ctx.restore();
+      if(this.grip){
+        const g=this.grip,p=g.prev;
+        if(performance.now()-g.last>75)g.rpm=0;
+        this.readout(g.rpm);
+        ctx.beginPath();ctx.arc((.5+p.x)*n,(.5+p.y)*n,32,0,tau);
+        ctx.strokeStyle="white";ctx.lineWidth=10;ctx.stroke();
+        ctx.strokeStyle="#111";ctx.lineWidth=5;ctx.stroke();
+      }
       const p=el("wave"),w=p.getContext("2d");
       w.clearRect(0,0,p.width,p.height);
       w.beginPath();w.strokeStyle="#161616";w.lineWidth=2;
-      const live=this.running&&this.node;
+      const live=this.grip?this.grip.needle:this.running&&this.node;
       if(live){
         const meter=this.host.bass.player.meter;
         this.signal ||= new Float32Array(meter.fftSize);
@@ -710,26 +890,21 @@
       el("play").firstChild.dataset.press=this.running?"stop":"start";
       el("play").firstChild.textContent=t(this.running?"stop":"start");
       el("play").setAttribute("aria-pressed",String(this.running));
-      put("speed-read",(this.dir===1?"↻ ":"↺ ")+ +this.rpm.toFixed(2));
+      this.readout(this.grip?this.grip.rpm:this.dir*this.rpm);
+    }
+    readout(speed){
+      const rpm=Math.abs(speed);
+      put("speed-read",(speed===0?"":speed>0?"↻ ":"↺ ")+ +rpm.toFixed(this.grip?1:2));
       const r=this.reader;
       put("tone",this.gap?t("gap"):r.voice?
-        (this.rpm*r.voice.gray.length/(60*r.voice.rate)).toFixed(2)+" ×":
-        +(r.count*this.rpm/60).toFixed(2)+" Hz");
+        (rpm*r.voice.gray.length/(60*r.voice.rate)).toFixed(2)+" ×":
+        +(r.count*rpm/60).toFixed(2)+" Hz");
     }
     fields(){
       const r=this.reader;
       put("ring-read",this.gap?"—":String(this.index+1).padStart(2,"0"));
-      const cols=Math.ceil(this.d.count/Math.ceil(this.d.count/6));
-      el("lanes").style.gridTemplateColumns="repeat("+cols+",minmax(0,1fr))";
-      el("lanes").replaceChildren(...this.rings.map((lane,i)=>{
-        const b=document.createElement("button");
-        b.type="button";
-        b.textContent=String(i+1).padStart(2,"0");
-        b.title=lane.voice?.name || lane.count+" ×";
-        b.setAttribute("aria-pressed",String(i===this.index));
-        b.onclick=()=>this.select(i,true);
-        return b;
-      }));
+      this.showPads(el("lanes"),true);
+      this.showPads(el("pads"),false);
       set("source",r.voice?.key||"bars");
       set("num",r.count);set("num-slider",r.count);
       set("phase",r.phase);set("duty",r.duty*100);
@@ -797,6 +972,15 @@
       window.addEventListener("keydown",e=>{
         if(!this.active||by("manual").open)return;
         if(e.key==="Escape")stop();
+        if(this.mode==="disc"&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.isComposing&&
+           !e.target.isContentEditable&&!e.target.matches?.("textarea,select,input:not([type=radio]):not([type=checkbox]):not([type=range])")){
+          const i=G.keyRing(e.code,this.disc.d.count);
+          if(i>=0){
+            e.preventDefault();
+            if(!e.repeat)this.disc.select(i,true);
+            return;
+          }
+        }
         if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
         if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){
           e.preventDefault();this.editor.undo(e.shiftKey);
@@ -805,6 +989,7 @@
     }
     translate(){
       document.querySelectorAll("[data-press]").forEach(node=>node.textContent=t(node.dataset.press));
+      this.disc.wheel.setAttribute("aria-label",t(this.disc.wheel.dataset.gesture));
       for(const node of this.panel.querySelectorAll("[data-i18n]"))node.textContent=BarcoderI18n.t(node.dataset.i18n);
       if(this.active)this.editor.refresh();
     }

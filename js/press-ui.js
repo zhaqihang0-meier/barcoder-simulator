@@ -63,7 +63,13 @@ length|黑弧长|黑弧長|Arc length|Arco|黒弧長
 width|径向宽度|徑向寬度|Band width|Ancho radial|リング幅
 phase|起始角度|起始角度|Start angle|Ángulo inicial|開始角度
 uniform|宽度与占比应用到全部环|寬度與占比套用到全部環|Apply width and ratio to all rings|Aplicar ancho y proporción a todos|幅と比率を全リングに適用
-point|点选或拖动光点换环，启动后连续读码。|點選或拖曳光點換環，啟動後連續讀碼。|Select or drag across rings, then start to scan continuously.|Elige o arrastra por los anillos e inicia el barrido.|リングを押すかドラッグで選び、回転開始で連続走査。
+point|按住盘面来回搓碟，手停声停。自动旋转时，松手恢复原速。拖动红点可切换环。|按住盤面來回搓碟，手停聲停。自動旋轉時，放手恢復原速。拖曳紅點可切換環。|Drag the disc to scratch in either direction. Release to resume the motor. Drag the red dot to switch rings.|Gira el disco en ambos sentidos. Suelta para reanudar el motor. Arrastra el punto rojo para cambiar de anillo.|盤を押して前後に回します。手を離すと自動回転に戻ります。赤い点を動かしてリングを選べます。
+scratch|手动搓碟|手動搓碟|Scratch|Scratch|スクラッチ
+pick|换环|換環|Move head|Cambiar pista|リング選択
+keys|按环号旁的键切换，搓碟时也能换环。|按環號旁的鍵切換，搓碟時也能換環。|Press the key beside a ring to switch while scratching.|Pulsa la tecla junto al anillo mientras giras el disco.|番号の横のキーで演奏中も切り替えられます。
+hands|一手搓碟，另一只手点按或滑过环号换轨。|一手搓碟，另一隻手點按或滑過環號換軌。|Scratch with one hand and slide over the ring numbers with the other.|Gira con una mano y desliza la otra por los números.|片手で盤を回し、もう片方で番号をなぞって切り替えます。
+scratchHint|按住盘面来回转动，拖动红点换环。|按住盤面來回轉動，拖曳紅點換環。|Drag the platter back and forth. Move the red dot to switch rings.|Gira el disco. Mueve el punto rojo para cambiar de anillo.|盤を前後に回します。赤い点でリングを選べます。
+pickHint|在盘面上滑动光点，启动后连续读码。|在盤面上滑動光點，啟動後連續讀碼。|Drag across rings and start the motor to scan.|Desliza el punto por los anillos e inicia el motor.|光点を動かし、回転を開始して読み取ります。
 set|盘面设置|盤面設定|Disc setup|Configurar disco|円盤設定
 source|环内容|環內容|Ring source|Contenido|リング内容
 bind|导入音频或条码图|匯入音訊或條碼圖|Import audio or strip|Audio o imagen|音声・画像を読込
@@ -122,11 +128,13 @@ redo|重做|重做|Redo|Rehacer|やり直す`.split("\n").map(row=>{
       </div>
       <div class="disc-only">
         <div class="p-deck">
-          <canvas id="p-wheel" tabindex="0" width="1400" height="1400"></canvas>
+          <canvas id="p-wheel" tabindex="0" width="1400" height="1400" aria-describedby="p-gesture-hint"></canvas>
+          <div class="p-hand" aria-hidden="true">SCRATCH</div>
           <div class="p-deck-label top"><span>Ø</span><output id="p-dia-read"></output></div>
           <div class="p-deck-label bottom"><span>RPM</span><output id="p-speed-read"></output></div>
           <div class="p-deck-label end"><span>TRACK</span><output id="p-ring-read"></output></div>
         </div>
+        <div id="p-pads"></div>
         <div class="p-transport">
           ${button("p-play","start","btn")}${button("p-reverse","rev")}
           <input id="p-rate" type="range" min="0" max="1000" aria-label="RPM">
@@ -136,7 +144,10 @@ redo|重做|重做|Redo|Rehacer|やり直す`.split("\n").map(row=>{
           <output id="p-tone"></output><canvas width="400" height="72" id="p-wave"></canvas>
           <label>${label("volume")}<input type="range" id="p-volume" min="0" max="100" value="68"></label>
         </div>
-        <p class="p-note" data-press="point"></p>
+        <div class="p-gesture p-row">
+          <div class="p-tabs">${button("p-scratch","scratch")}${button("p-pick","pick")}</div>
+          <p id="p-gesture-hint" class="p-note" data-press="scratchHint"></p>
+        </div>
       </div>
       <div class="p-bottom">
         <div class="p-row">
@@ -203,6 +214,7 @@ redo|重做|重做|Redo|Rehacer|やり直す`.split("\n").map(row=>{
         <div class="p-section">
           <div class="p-row p-sub"><b data-press="ring"></b><span class="p-note" data-press="lane"></span></div>
           <div id="p-lanes"></div>
+          <p class="p-note p-keys" data-press="keys"></p>
           <div class="p-row p-menu">
             <select aria-label="Source" id="p-source">${options(["bars"])}${voices}<option value="current" data-press="voice"></option></select>
             <label class="file-label">${label("bind")}<input id="p-import" type="file" accept="audio/*,image/png,image/jpeg,image/webp"></label>

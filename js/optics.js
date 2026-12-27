@@ -205,8 +205,9 @@
 
   // A held point produces a DC level. AC coupling suppresses it, even between events.
   class Needle {
-    constructor(ctx, output, read, start) {
+    constructor(ctx, output, read, start, {gain=.38,highpass=24,lookahead=.032}={}) {
       this.ctx = ctx;
+      this.lookahead = lookahead;
       this.read = read;
       this.prev = start;
       this.base = read(start.x, start.y);
@@ -214,10 +215,10 @@
       this.source.offset.value = 0;
       const hp = ctx.createBiquadFilter();
       hp.type = "highpass";
-      hp.frequency.value = 24;
+      hp.frequency.value = highpass;
       hp.Q.value = -3;
       this.gain = ctx.createGain();
-      this.gain.gain.value = 0.38;
+      this.gain.gain.value = gain;
       this.source.connect(hp).connect(this.gain).connect(output);
       this.source.onended = () => {
         this.source.disconnect();
@@ -241,7 +242,7 @@
       for (let i = 0; i < data.length; i++) data[i] -= this.base;
       const now = this.ctx.currentTime;
       const restart = this.end < now + 0.002 || elapsed > 0.085;
-      const at = restart ? Math.max(this.end, now + 0.032) : this.end;
+      const at = restart ? Math.max(this.end, now + this.lookahead) : this.end;
       const duration = frames / this.ctx.sampleRate;
       this.source.offset.setValueCurveAtTime(data, at, duration);
       this.end = at + duration + 1e-8;

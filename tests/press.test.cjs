@@ -1,7 +1,48 @@
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const G=require("../js/press-core.js");
-const {resample}=require("../js/optics.js");
+const {resample,trace}=require("../js/optics.js");
+
+test("At twice the hand speed the same time interval crosses twice as many bars",()=>{
+  const reader=G.circularReader(G.revolution(G.layout(G.disc())[9],1));
+  const cycles=turns=>{
+    const pcm=trace(reader,{x:.9,y:0},{x:.9+turns,y:0},12000);
+    return pcm.reduce((n,v,i)=>n+(i>0&&v>=0&&pcm[i-1]<0),0);
+  };
+  assert.deepEqual([.5,1,-1,0].map(cycles),[9,18,18,0]);
+});
+
+test("Hand movement crosses noon in both directions without skipping a turn",()=>{
+  const point=t=>({x:.4*Math.sin(t*G.tau),y:-.4*Math.cos(t*G.tau)});
+  const path=[.92,.99,.02,.23,.47,.73,.92,.99,.02];
+  const travel=values=>values.slice(1).reduce((n,t,i)=>n+G.scratchStep(point(values[i]),point(t)),0);
+  assert.equal(G.fmt(travel(path)),1.1);
+  assert.equal(G.fmt(travel(path.reverse())),-1.1);
+  assert.equal(G.scratchStep(point(0),point(.5)),0);
+  assert.equal(G.scratchStep(point(0),{x:0,y:0}),0);
+});
+test("A scratch reads the same turn in either direction and interpolates over the join",()=>{
+  const read=G.circularReader(Float32Array.of(0,.5,1,-1));
+  assert.deepEqual([read(-.125),read(0),read(.125)],[-.5,0,.25]);
+  assert.equal(read(.875),read(-.125));
+  const r={...G.layout(G.disc())[3],voice:{gray:Uint8Array.of(6,100,25,128,254)},phase:0};
+  const pcm=G.revolution(r,1),scan=G.circularReader(pcm);
+  for(let i=0;i<pcm.length;i++){
+    assert.ok(Math.abs(scan(i/pcm.length)-pcm[i])<1e-6);
+    assert.ok(Math.abs(scan(-(i+1)/pcm.length)-pcm[pcm.length-i-1])<1e-6);
+  }
+});
+test("One distinct physical shortcut per ring, limited to the active lanes",()=>{
+  assert.equal(G.ringKeys.length,24);
+  assert.equal(new Set(G.ringKeys).size,24);
+  [...G.ringKeys].forEach((key,i)=>{
+    const code=(/\d/.test(key)?"Digit":"Key")+key;
+    assert.equal(G.keyRing(code,24),i);
+    assert.equal(G.keyRing(code,i),-1);
+  });
+  assert.equal(G.keyRing("KeyQ",10),5);
+  assert.equal(G.keyRing("F1",24),-1);
+});
 
 test("Oversized artwork fits A4 tiles with exactly a 5 mm overlap",()=>{
   for(const [w,h] of [[300,300],[340,340],[420,297],[200,100],[1200,1200]]){

@@ -53,9 +53,18 @@ p.p-note {margin:9px 0}
 #workshop details {margin-top:18px}
 #workshop details[open] {padding-bottom:12px}
 #workshop details label.p-check {margin:10px 0 0}
-#p-lanes {display:grid;grid-template-columns:repeat(auto-fit,minmax(38px,1fr));gap:4px;max-width:100%}
-#p-lanes button,#p-layers button {padding:8px 2px;font:14px var(--mono);border:1px solid #ddd}
+#p-lanes,#p-pads {display:grid;gap:4px;max-width:100%;user-select:none;touch-action:none;-webkit-touch-callout:none}
+#p-lanes button,#p-pads button,#p-layers button {padding:8px 2px;font:14px var(--mono);border:1px solid #ddd}
 #p-lanes button:hover,#p-layers button:hover {border-color:black}
+#p-lanes button {display:flex;align-items:center;justify-content:space-evenly;gap:2px;transition:none}
+#p-lanes kbd {font:12px/16px var(--mono);border:1px solid #aaa;border-radius:3px;min-width:18px;opacity:.75}
+#p-pads {display:none;margin-top:10px}
+#p-pads button {min-height:39px;transition:none}
+#p-pads button[aria-pressed=true] {background:#111;border-color:#111;color:#fff}
+@media(max-width:940px),(pointer:coarse) {
+  #p-pads {display:grid}
+  #p-lanes kbd,.p-keys {display:none}
+}
 #workshop #p-all {font-size:12px;padding:4px 8px;min-height:41px}
 #p-voice-meta {margin-top:18px;padding-top:15px;border-top:1px solid var(--line)}
 .p-message:not(:empty) {position:fixed;bottom:32px;left:50%;transform:translateX(-50%);background:#111;color:white;padding:12px 20px;z-index:8;font-size:13px;max-width:min(90vw,550px);overflow-wrap:anywhere;pointer-events:none}
@@ -85,6 +94,7 @@ p.p-note {margin:9px 0}
 .p-deck {display:grid;place-items:center;overflow:hidden;container-type:size}
 #p-wheel {
   display:block;width:min(94cqh,94cqw);height:auto;background:white;border-radius:50%;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
   box-shadow:0 7px 17px #18191020,0 2px 2px #1112;touch-action:none;cursor:crosshair
 }
 .p-deck-label {position:absolute;left:17px;display:grid;gap:3px;pointer-events:none;font:14px var(--mono)}
@@ -93,6 +103,14 @@ p.p-note {margin:9px 0}
 .p-deck-label.bottom,.p-deck-label.end {bottom:16px}
 .p-deck-label.end {left:auto;right:17px;text-align:right}
 .p-deck-label.end output {font-size:24px;line-height:1}
+#p-wheel[data-gesture=scratch] {cursor:grab}
+#p-wheel[data-grip] {cursor:grabbing}
+.p-hand {display:none;position:absolute;top:16px;right:17px;pointer-events:none;color:var(--signal);font:600 12px var(--mono);letter-spacing:.08em}
+#p-wheel[data-grip]+.p-hand {display:block}
+#p-wheel[data-grip]~.bottom {color:#c92318}
+.p-gesture {margin-top:8px;column-gap:14px}
+.p-gesture .p-note {margin:0;flex:1 1 200px}
+#workshop .p-gesture .btn {font-size:13px;padding:6px 12px}
 .p-transport {gap:10px;padding-block:17px;border-bottom:1px solid var(--line)}
 .p-transport>span {font:13px var(--mono)}
 .p-transport input[type=number] {max-width:92px;border:1px solid #bbb;font-size:14px;padding:6px}
@@ -133,6 +151,7 @@ p.p-note {margin:9px 0}
   .p-deck-label {left:7px;font-size:11px;gap:1px}
   .p-deck-label span {font-size:9px}
   .p-deck-label.top {top:7px}
+  .p-hand {top:7px;right:7px;font-size:10px}
   .p-deck-label.bottom,.p-deck-label.end {bottom:7px}
   .p-deck-label.end {right:7px}
   .p-deck-label.end output {font-size:17px}
@@ -143,7 +162,6 @@ p.p-note {margin:9px 0}
   #p-volume {width:60px}
   #p-paper-info {font-size:12px}
   #p-zoom {font-size:12px;padding:5px}
-  #p-lanes {grid-template-columns:repeat(auto-fit,minmax(33px,1fr))}
   .p-readout {margin-top:6px}
   .p-bottom {margin-top:10px;gap:10px}
 }

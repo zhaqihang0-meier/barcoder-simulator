@@ -16,6 +16,8 @@ The UI is available in **简体中文 / 繁體中文 / English / Español / 日�
 
 ## [Canvas](https://zhaqihang0-meier.github.io/barcoder-simulator/#sheet) and [Turntable](https://zhaqihang0-meier.github.io/barcoder-simulator/#disc)
 
+Drag the platter to scratch with the mouse or a finger. Hold still to pause. If the motor was running, release to resume from that position. Switch tracks while scratching with the keys shown beside each ring. Rings 1–24 use `12345`, `QWERT`, `ASDFG`, `ZXCVB`, then `6789`. On touchscreens, use a second finger to tap the disc or slide across the numbered pads.
+
 Send a score, strip or disc to the canvas, or drop images onto the paper. Drag to position, resize from a corner or enter dimensions in mm. Use the layer list to select covered objects. Export a self-contained SVG, a PNG with DPI metadata or a printout before reloading. “Play sheet” sends the layout back to the scanner.
 
 Start the platter and move the red spot between tracks. The ten-ring preset follows [hide63414’s disc](https://x.com/hide63414/status/1581655679999148032). Each regular track produces bars per turn × RPM ÷ 60 Hz. Voice tracks play one phrase per revolution, forward when turning clockwise. All tracks share the same RPM. “Original speed” matches the selected clip. “Fit to DPI” filters and reduces columns while preserving duration.

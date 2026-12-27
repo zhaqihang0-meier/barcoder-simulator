@@ -8,6 +8,12 @@
   const reference = [1,2,3,4,5,6,9,10,12,18];
   const phases = [330,83.33333,76.66667,40,63.33333,56.66667,10,7.33333,6.66667,10];
   const fan = [24,27,30,32,36,40,45,48];
+  const ringKeys="12345QWERTASDFGZXCVB6789";
+  function keyRing(code,count) {
+    if(!/^(Key[A-Z]|Digit[1-9])$/.test(code))return -1;
+    const index=ringKeys.indexOf(code.at(-1));
+    return index<count?index:-1;
+  }
 
   function ring(i, template="reference") {
     const harp=template==="fan";
@@ -85,6 +91,22 @@
     const dc=sum/n;
     for(let i=0;i<n;i++) pcm[i]=(pcm[i]-dc)*.34;
     return integrate(pcm,n*spot/r.span);
+  }
+
+  // Positions are turns, measured clockwise from noon. Use the short arc
+  // across the seam and ignore ill-defined movement through the spindle.
+  function scratchStep(a,b) {
+    const dx=b.x-a.x,dy=b.y-a.y;
+    const t=clamp(-(a.x*dx+a.y*dy)/(dx*dx+dy*dy||1),0,1);
+    if(Math.hypot(a.x+t*dx,a.y+t*dy)<.05)return 0;
+    return Math.atan2(a.x*b.y-a.y*b.x,a.x*b.x+a.y*b.y)/tau;
+  }
+  function circularReader(pcm) {
+    return turns=>{
+      const p=mod(turns)*pcm.length;
+      const i=Math.floor(p),a=pcm[i%pcm.length],b=pcm[(i+1)%pcm.length];
+      return a+(b-a)*(p-i);
+    };
   }
 
   function capacity(r,dpi) {
@@ -180,6 +202,7 @@
     return a.nx*a.ny<=b.nx*b.ny?a:b;
   }
   const api={tau,mod,clamp,fmt,ring,disc,validate,layout,hit,level,revolution,fitVoice,capacity,
+    scratchStep,circularReader,ringKeys,keyRing,
     paths,discArt,svg,transform,sheetArt,bounds,printSize,tiles};
   if(typeof module!=="undefined")module.exports=api;
   else root.PressCore=api;
