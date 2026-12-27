@@ -5,7 +5,7 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const fs = require("node:fs");
 const root = path.resolve(__dirname, "..");
-const fixtures = path.join(root, "../资料/Barcodes");
+const fixtures = path.join(root, "examples");
 const out = process.env.BARCODER_TEST_OUTPUT;
 
 (async () => {
@@ -111,14 +111,37 @@ const out = process.env.BARCODER_TEST_OUTPUT;
     }
     await swipe();
     assert.ok(await page.evaluate(() => curves > 20));
-    await click('input[value="audio"]');
+    await click('[data-example="Hello"]');
+    assert.equal(await page.textContent("#voice-duration"),"0.675 s");
+    assert.ok(await page.isChecked('input[value="audio"]'));
+    assert.equal(await page.getAttribute(".author-profile","href"),"https://space.bilibili.com/410672462?spm_id_from=333.1007.0.0");
+    const beforeSwipe = await page.evaluate(()=>curves);
+    await swipe();
+    assert.ok(await page.evaluate(()=>curves) > beforeSwipe);
     const input = page.locator("#bass-audio-file");
     for (const name of ["ThankYou", "ILoveYou", "Hello"]) {
+      await click('[data-example="'+name+'"]');
+      assert.ok(await page.isVisible('[data-example="'+name+'"][aria-pressed=true]'));
+      await click("#track-play");
+      await page.evaluate(()=>{ window.demoPCM=lastBuffer.getChannelData(0).slice(); });
       await input.setInputFiles(path.join(fixtures, name + ".png"));
+      await page.waitForFunction(()=>!document.querySelector('[data-example][aria-pressed=true]'));
+      assert.ok(await page.evaluate(async name=>{
+        const image=new Image();
+        image.src=URL.createObjectURL(document.querySelector("#bass-audio-file").files[0]);
+        try {
+          await image.decode();
+          const row=BarcoderOptics.centerRow(image);
+          const embedded=atob(BarcoderExamples[name]);
+          return row.length===embedded.length && row.every((v,i)=>v===embedded.charCodeAt(i));
+        } finally { URL.revokeObjectURL(image.src); }
+      },name));
       await page.waitForFunction(n=>document.querySelector("#bass-audio-status").textContent.startsWith(n),name);
       assert.equal(await page.inputValue("#gray-mode"),"original");
       await page.waitForFunction(()=>document.querySelector("#gray-location").textContent.includes("/255"));
       await click("#track-play");
+      assert.ok(await page.evaluate(()=>demoPCM.length===lastBuffer.length &&
+        lastBuffer.getChannelData(0).every((v,i)=>v===demoPCM[i])));
       const info = await page.evaluate(()=>({
         status:document.querySelector("#bass-audio-status").textContent,
         duration:lastBuffer.duration,

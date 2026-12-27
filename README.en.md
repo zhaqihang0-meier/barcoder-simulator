@@ -6,7 +6,11 @@
 
 Web simulation of a photodiode **barcode bass** in the [ELECTRONICOS FANTASTICOS!](https://www.electronicosfantasticos.com/en/) style, using the Processing **Barcoder** scan model: laser sweeps black-and-white stripes → photodiode sampling → mirror swing (forward + reverse audio) → real-time sound.
 
-**Author:** by [極東踊羊Meier](https://search.bilibili.com/all?keyword=%E6%A5%B5%E6%9D%B1%E8%B8%8A%E7%BE%8AMeier) (bilibili)
+**Website by** [極東踊羊Meier · Bilibili ↗](https://space.bilibili.com/410672462?spm_id_from=333.1007.0.0)
+
+**Voice samples**　[Hello](https://zhaqihang0-meier.github.io/barcoder-simulator/#Hello) · [I Love You](https://zhaqihang0-meier.github.io/barcoder-simulator/#ILoveYou) · [Thank You](https://zhaqihang0-meier.github.io/barcoder-simulator/#ThankYou)
+
+Choose a phrase and drag from left to right across the strip. Aim for 0.675 s for Hello and Thank You, or 0.925 s for I Love You. Drag faster to raise pitch or move left to reverse.
 
 The UI is available in **简体中文 / 繁體中文 / English / Español / 日本語** (language bar in the header).
 

@@ -6,7 +6,11 @@
 
 [ELECTRONICOS FANTASTICOS!](https://www.electronicosfantasticos.com/en/) 風の**バーコードベース** Web シミュレーション。Processing **Barcoder** スキャンモデル：レーザーが白黒ストライプを走査 → 光電サンプリング → **ミラー往復（音声正反）** → リアルタイム発音。
 
-**Author:** by [極東踊羊Meier](https://search.bilibili.com/all?keyword=%E6%A5%B5%E6%9D%B1%E8%B8%8A%E7%BE%8AMeier)（bilibili）
+**サイト制作** [極東踊羊Meier · Bilibili ↗](https://space.bilibili.com/410672462?spm_id_from=333.1007.0.0)
+
+**点スキャンの音声例**　[Hello](https://zhaqihang0-meier.github.io/barcoder-simulator/#Hello) · [I Love You](https://zhaqihang0-meier.github.io/barcoder-simulator/#ILoveYou) · [Thank You](https://zhaqihang0-meier.github.io/barcoder-simulator/#ThankYou)
+
+音声例を選んで左から右へなぞります。Hello と Thank You は約 0.675 秒、I Love You は約 0.925 秒が目安です。速くなぞると音が高くなり、逆方向で逆再生できます。
 
 UI は **简体中文 / 繁體中文 / English / Español / 日本語** に対応（ページ上部の言語バー）。
 

@@ -3,6 +3,7 @@ Thumbs.db
 *.log
 node_modules/
 /tmp/
+/Barcoder-share.zip
 /output/*
 !/output/Barcoder-preview.png
 !/output/Barcoder-voice-preview.png

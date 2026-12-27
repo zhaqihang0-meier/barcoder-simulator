@@ -1727,6 +1727,10 @@
     }
 
     _bindAudioBarcodeControls() {
+      this.track.onExampleChange = () => this._syncExampleLink();
+      for (const button of document.querySelectorAll("[data-example]")) {
+        button.addEventListener("click", () => this._openExample(button.dataset.example));
+      }
       const fileEl = document.getElementById("bass-audio-file");
       fileEl.addEventListener("change", () => {
         if (fileEl.files[0]) this._loadAudioForBarcode(fileEl.files[0]);
@@ -1740,6 +1744,26 @@
           },
         });
       }
+    }
+
+    _syncExampleLink() {
+      if (location.protocol !== "https:" && location.protocol !== "http:") return;
+      if (location.hash && !this.track.examples.has(location.hash.slice(1))) return;
+      const name = this.barcodeType === "audio" && this.track.currentExample;
+      const hash = name ? "#" + name : "";
+      if (location.hash !== hash) history.replaceState(history.state, "", location.pathname + location.search + hash);
+    }
+
+    _openExample(name) {
+      if (!this.track.examples.has(name)) return;
+      this.track.loadExample(name);
+      if (this.barcodeType !== "audio") this._setBarcodeType("audio");
+      this.mouseX = this.prevMouseX = 0;
+      this.mouseY = this.prevMouseY = AUDIO_BARCODE_VIEW_HEIGHT / 2;
+      this.canvas.focus({preventScroll:true});
+      requestAnimationFrame(() => {
+        if (this.barcodeType === "audio") this.canvas.scrollIntoView({block:"nearest"});
+      });
     }
 
     async _getDecodeContext() {
@@ -1916,8 +1940,15 @@
       }
       this._syncScoreEditUi();
       if (value === "audio" && prev !== value) this._audioPreset(true);
-      if (value === "audio") this.track.summary();
+      if (value === "audio") {
+        if (!this.track.gray && !this.track.serial) {
+          this.track.loadExample("Hello");
+          this.mouseX = this.prevMouseX = 0;
+        }
+        this.track.summary();
+      }
       document.getElementById("bass-point").disabled = value === "audio" || value === "score";
+      this._syncExampleLink();
     }
 
     _enterScoreMode() {
@@ -2917,6 +2948,9 @@
       if (uploadWrap) uploadWrap.classList.toggle("hidden", !img);
       document.getElementById("bass-image-name").classList.toggle("hidden", !img);
       const audioWrap = document.getElementById("bass-audio-barcode-wrap");
+      const demos = document.getElementById("voice-examples");
+      const target = audio ? this.canvas.closest(".frame") : audioWrap;
+      if (demos.nextElementSibling !== target) target.before(demos);
       if (audioWrap) audioWrap.classList.toggle("hidden", !audio);
       document.getElementById("track-controls").classList.toggle("hidden", !audio);
       panel.classList.toggle("panel--audio", audio);
@@ -3502,6 +3536,9 @@
     bassMode = new StripedBassMode(bassCanvas, barcoderPlayer);
     mountUnlock();
     bassMode.start();
+    const openLinkedExample = () => bassMode._openExample(location.hash.slice(1));
+    window.addEventListener("hashchange",openLinkedExample);
+    openLinkedExample();
   }
 
   if (document.readyState === "loading") {

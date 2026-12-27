@@ -80,6 +80,15 @@
       this.gray = null;
       this.source = null;
       this.name = "";
+      this.examples = new Map();
+      for (const button of document.querySelectorAll("[data-example]")) {
+        const name = button.dataset.example;
+        const gray = Uint8Array.from(atob(root.BarcoderExamples[name]), c => c.charCodeAt(0));
+        this.examples.set(name, gray);
+        const thumb = stripCanvas(gray, 420);
+        thumb.setAttribute("aria-hidden", "true");
+        button.prepend(thumb);
+      }
       this.bindToneControls(bindRange);
       el("bass-audio-cps").onchange = e => {
         this.rate = Number(e.target.value);
@@ -186,6 +195,7 @@
     }
 
     setAudio(mono, sr, name) {
+      this.selectExample(null);
       if (this.signal?.image) {
         this.resetTone();
         el("gray-mode").value = "minmax";
@@ -198,6 +208,38 @@
       this.refresh(true);
     }
 
+    selectExample(name) {
+      this.currentExample = name;
+      for (const button of document.querySelectorAll("[data-example]")) {
+        button.setAttribute("aria-pressed", String(button.dataset.example === name));
+      }
+      this.onExampleChange?.();
+    }
+
+    loadExample(name) {
+      const gray = this.examples.get(name);
+      if (!gray) return;
+      ++this.serial;
+      el("bass-audio-file").value = "";
+      el("track-rate").value = "1";
+      el("bass-audio-cps").value = "11025";
+      this.rate = 11025;
+      if (this.spot) el("bass-spot")._barcoderSetValue(0);
+      this.setImage(gray, name + ".png", name);
+    }
+
+    setImage(gray, filename, example = null) {
+      this.selectExample(example);
+      this.mono = null;
+      this.signal = { image: gray };
+      this.resetTone();
+      el("gray-mode").querySelector('[value="original"]').disabled = false;
+      el("gray-mode").querySelector('[value="legacy"]').disabled = true;
+      el("gray-mode").value = "original";
+      this.name = filename;
+      this.refresh(false);
+    }
+
     async importImage(file, serial) {
       const url = URL.createObjectURL(file);
       try {
@@ -206,20 +248,13 @@
         await img.decode();
         if (serial !== this.serial) return;
         const gray = optics.centerRow(img);
-        this.mono = null;
-        this.signal = { image: gray };
-        this.resetTone();
-        el("gray-mode").querySelector('[value="original"]').disabled = false;
-        el("gray-mode").querySelector('[value="legacy"]').disabled = true;
-        el("gray-mode").value = "original";
-        this.name = file.name;
         const meta = file.name.match(/-(\d+)cps-(\d+)mmps\.png$/i);
         if (meta && [...el("bass-audio-cps").options].some(o => o.value === meta[1])) {
           this.rate = Number(meta[1]);
           el("bass-audio-cps").value = meta[1];
           el("bass-speed")._barcoderSetValue(Number(meta[2]));
         }
-        this.refresh(false);
+        this.setImage(gray, file.name);
       } finally {
         URL.revokeObjectURL(url);
       }
@@ -253,6 +288,7 @@
       });
       report.classList.toggle("clipping", clipped > 0);
       const seconds = this.gray.length / this.rate;
+      el("voice-duration").textContent = seconds.toFixed(3) + " s";
       this.status(this.name + "   ·   " + this.gray.length + " px   ·   " + seconds.toFixed(3) +
         " s   ·   " + (seconds * this.speed).toFixed(1) + " mm   ·   " +
         (25.4 * this.rate / this.speed).toFixed(0) + " dpi   ·   " +

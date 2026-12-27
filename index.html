@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Barcoder — 条纹贝斯</title>
-  <link rel="stylesheet" href="css/style.css?v=optics-1">
+  <link rel="stylesheet" href="css/style.css?v=voices-1">
 </head>
 <body>
   <header class="mast">
@@ -99,7 +99,7 @@
           <input type="range" aria-label="Volume" id="master-volume" min="0" max="100" value="68"><output id="volume-val">68%</output>
         </label>
       </div>
-      <div class="stage-caption"><span class="scan-line-label"></span><span id="scan-position"></span></div>
+      <div class="stage-caption"><span><span class="scan-line-label"></span> <strong id="voice-duration"></strong></span><span id="scan-position"></span></div>
       <div class="hints"><p id="wave-hint" class="hint" data-i18n="ui.waveHint"></p>
 <p class="hint" id="bass-vertical-hint" data-i18n-html="hint.vertical">移动鼠标到某条条码上，<strong>按住鼠标</strong>：激光线垂直于移动方向扫过该处条纹</p>
     <p class="hint box-hint hidden" id="bass-box-hint" data-i18n="hint.box">方框内竖纹左密右疏，按住鼠标在框内横向移动可滑音</p>
@@ -179,7 +179,18 @@
           <div class="density-sliders" id="bass-density-sliders"></div>
         </details>
       </div>
-<div id="bass-audio-barcode-wrap" class="audio-barcode-panel hidden">
+      <section id="voice-examples" aria-labelledby="voice-examples-title">
+        <div class="example-heading">
+          <h3 id="voice-examples-title" data-i18n="ui.examples">单点语音示例</h3>
+          <a href="https://github.com/hide63414/HowToMakeBarcoder/tree/main/Barcodes" target="_blank" rel="noopener noreferrer">hide63414 ↗</a>
+        </div>
+        <div class="example-choices">
+          <button type="button" data-example="Hello" aria-pressed="false">Hello</button>
+          <button type="button" data-example="ILoveYou" aria-pressed="false">I Love You</button>
+          <button type="button" data-example="ThankYou" aria-pressed="false">Thank You</button>
+        </div>
+      </section>
+      <div id="bass-audio-barcode-wrap" class="audio-barcode-panel hidden">
           <p class="control-note" data-i18n="bar.audioIntro">导入声音或已有的灰度条码图片。</p>
           <label class="file-label">
             <span data-i18n="bar.pickAudio">选择音频或条码图片</span>
@@ -397,16 +408,17 @@
   <footer class="site-footer">
     <p class="site-author">
       <span data-i18n="meta.authorBy">by</span>
-      <a href="https://search.bilibili.com/all?keyword=%E6%A5%B5%E6%9D%B1%E8%B8%8A%E7%BE%8AMeier" target="_blank" rel="noopener noreferrer">極東踊羊Meier</a>
+      <a class="author-profile" href="https://space.bilibili.com/410672462?spm_id_from=333.1007.0.0" target="_blank" rel="noopener noreferrer">極東踊羊Meier <span>Bilibili ↗</span></a>
       <span class="site-author-sep" aria-hidden="true"> · </span>
       <a href="https://www.electronicosfantasticos.com/en/" target="_blank" rel="noopener noreferrer" data-i18n="meta.efLink" title="ELECTRONICOS FANTASTICOS!">ELECTRONICOS FANTASTICOS!</a>
     </p>
     <span>BARCODER　/　OPTICAL SOUND</span>
   </footer>
   <script src="js/scanner.js"></script>
-  <script src="js/i18n.js?v=optics-1"></script>
+  <script src="js/i18n.js?v=voices-1"></script>
   <script src="js/optics.js"></script>
-  <script src="js/track.js"></script>
-  <script src="js/app.js?v=optics-1" defer></script>
+  <script src="js/examples.js"></script>
+  <script src="js/track.js?v=voices-1"></script>
+  <script src="js/app.js?v=voices-1" defer></script>
 </body>
 </html>

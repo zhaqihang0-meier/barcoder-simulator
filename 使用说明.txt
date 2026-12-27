@@ -1,0 +1,21 @@
+Barcoder  ·  条纹贝斯
+
+完整解压后，双击同一文件夹里的 index.html，用 Chrome 或 Edge 打开。
+演奏不需要联网。分享时请发送整个压缩包，保留 css 和 js 文件夹。
+
+单点手扫
+在首页的「单点语音示例」选一句。按住条码，从最左侧匀速划到最右侧。
+Hello 和 Thank You 约用 0.675 秒，I Love You 约用 0.925 秒。
+向左划会倒放，划得越快语速越快，音调越高。点「匀速读图」可以先听原速。
+三张原图在 examples 文件夹里，试扫 PDF 在 output/pdf 里。
+
+条纹演奏
+点「条码演奏」，按住图案持续线扫，移动鼠标或手指改变音高。
+点右上角问号查看操作指南。关闭页面前请导出需要保留的作品。
+
+在线演奏　https://zhaqihang0-meier.github.io/barcoder-simulator/
+网站作者　極東踊羊Meier
+Bilibili　https://space.bilibili.com/410672462?spm_id_from=333.1007.0.0
+示例条码　hide63414 / HowToMakeBarcoder
+https://github.com/hide63414/HowToMakeBarcoder/tree/main/Barcodes
+原图许可　output/pdf/HowToMakeBarcoder-LICENSE.txt

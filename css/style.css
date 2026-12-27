@@ -171,6 +171,27 @@ input[type=range]:active::-webkit-slider-thumb { background:var(--signal); }
 #panel-bass:not(.panel--score-mode) .score-top { display:none; }
 
 /* Voice strips and score editor */
+#voice-examples { padding-top:16px; border-top:1px solid var(--line); }
+#panel-bass:not(.panel--audio) #voice-duration { display:none; }
+#voice-duration { font-family:var(--mono); color:var(--ink); white-space:nowrap; }
+.panel--score-mode #voice-examples { display:none; }
+.example-heading { display:flex; align-items:baseline; justify-content:space-between; gap:8px; margin-bottom:12px; }
+.example-heading h3 { font-size:14px; font-weight:600; }
+.example-heading a { color:var(--muted); font:12px var(--mono); text-decoration:none; }
+.example-heading a:hover { color:var(--signal); }
+.example-choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; }
+.example-choices button { font:13px/1.5 Arial,sans-serif; padding:0 0 5px; border:1px solid var(--line); }
+.example-choices canvas { display:block; height:27px; width:100%; margin-bottom:5px; }
+.example-choices button:hover { border-color:var(--ink); }
+.example-choices button[aria-pressed=true] { color:white; border-color:var(--ink); background:var(--ink); }
+.panel--audio .example-choices button[aria-pressed=true]::after { content:""; display:inline-block; width:6px; height:6px; border-radius:50%; margin:0 0 2px 6px; background:var(--signal); }
+.settings .example-choices button[aria-pressed=true] { color:inherit; background:transparent; border-color:var(--line); }
+.settings .example-choices button[aria-pressed=true]:hover { border-color:var(--ink); }
+.panel--audio #voice-examples { margin:0 0 16px; padding:0; border:0; }
+.panel--audio .example-choices canvas { height:20px; }
+.author-profile { font-weight:600; color:var(--ink); }
+.author-profile span { font:12px var(--mono); margin-left:5px; }
+.author-profile:hover { color:var(--signal); }
 .panel--audio .pitch-meter, #panel-bass:not(.panel--audio) :is(.inspection,.track-actions,.track-time),
 #panel-bass:not(.point) .point-note { display:none; }
 #panel-bass:not(.point) .point-only, #panel-bass:not(.point) #point-speed,
@@ -254,7 +275,8 @@ button.score-bulk-token:hover { color:white; background:var(--signal); }
   :root { --page:92%; }
   #panel-bass { display:block; padding-top:18px; }
   .stage-column { position:static; }
-  .settings { margin-top:25px; padding-top:15px; border-top:1px solid; }
+  .settings { margin-top:25px; padding-top:15px; border-top:1px solid; display:flex; flex-direction:column; }
+  .settings #voice-examples { order:-1; padding:0 0 18px; border:0; border-bottom:1px solid var(--line); margin-bottom:15px; }
   .stage-nav, .control-head { margin-bottom:14px; }
   .mast { grid-template-columns:1fr auto; padding-top:17px; }
   .bass-play-mode { grid-area:2/1/3/3; justify-content:center; min-height:53px; gap:7vw; }

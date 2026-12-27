@@ -6,7 +6,11 @@
 
 [ELECTRONICOS FANTASTICOS!](https://www.electronicosfantasticos.com/en/) 风格的光电条码乐器 Web 模拟，基于 Processing **Barcoder** 扫描模型：激光扫过黑白条纹 → 光电采样 → 振镜正反拼接 → 实时发声。
 
-**作者：** by [極東踊羊Meier](https://search.bilibili.com/all?keyword=%E6%A5%B5%E6%9D%B1%E8%B8%8A%E7%BE%8AMeier)（bilibili）
+**网站作者** [極東踊羊Meier · Bilibili ↗](https://space.bilibili.com/410672462?spm_id_from=333.1007.0.0)
+
+**单点语音示例**　[Hello](https://zhaqihang0-meier.github.io/barcoder-simulator/#Hello) · [I Love You](https://zhaqihang0-meier.github.io/barcoder-simulator/#ILoveYou) · [Thank You](https://zhaqihang0-meier.github.io/barcoder-simulator/#ThankYou)
+
+点选一句，按住条码从左向右划过。Hello 和 Thank You 约需 0.675 秒，I Love You 约需 0.925 秒。加速会升调，反向会倒放。也可以先点「匀速读图」听原速。
 
 界面支持 **简体中文 / 繁體中文 / English / Español / 日本語**（页头语言切换）。
 
@@ -56,7 +60,7 @@
 ### 单点手扫与语音条码
 
 - **单点手扫** 将线宽和振镜频率设为 0。也可以只把线宽设为 0。按下鼠标或触笔划过条纹，停下静音，反向运动倒放。点击「振镜线扫」返回之前的设置。普通图案的手扫光点直径按画布逻辑像素计算，默认 1 px，设为 0 可关闭光点平均。画布下方显示手势速度。
-- **语音转条码** 中导入音频自动生成声轨，最长取前 10 秒。也可选已有灰度条码图，例如 `资料/Barcodes/Hello.png`。条码图取原图中央一行。普通二维图片请在「上传图片」里自由手扫。也可以把文件拖到画布上。导入后移动光点，在放大图中查看附近最多 192 列的实际灰度。这里的列号从 1 开始。
+- **语音转条码** 中导入音频自动生成声轨，最长取前 10 秒。也可选已有灰度条码图，例如 `examples/Hello.png`。条码图取原图中央一行。普通二维图片请在「上传图片」里自由手扫。也可以把文件拖到画布上。导入后移动光点，在放大图中查看附近最多 192 列的实际灰度。这里的列号从 1 开始。
 - **匀速读图** 与 **倒放** 读取原始灰度列。手扫时整条映射到画布宽度，耗时与显示时长相同时接近原速。2 倍扫速会将时间减半、频率加倍。自动倍率不影响手扫。
 - 默认 **11025 列/秒、800 mm/s** 对应约 350 dpi，接近参考图的标称间距。没有时长信息的图片需要按听感调节列/秒。导入本页导出的 PNG 时，保留文件名即可恢复参数。
 - 光点宽度仅模拟扫描方向的平均效果。设为 0 读取原始列。它不会改变打印和导出，也无法模拟所有打印机和实物电路。
@@ -85,9 +89,9 @@
 
 ### 开发验证
 
-在仓库根目录运行 `node --test tests/optics.test.cjs tests/scanner.test.cjs` 可检查信号处理。浏览器测试需要 Chrome 和 Playwright。将 [HowToMakeBarcoder 的三张参考图](https://github.com/hide63414/HowToMakeBarcoder/tree/main/Barcodes)（Hello.png、ILoveYou.png、ThankYou.png）放入仓库上一级的 `资料/Barcodes/`，运行 `node tests/browser.cjs` 验证 Web Audio、读图、导出与回读。
+在仓库根目录运行 `node --test tests/optics.test.cjs tests/scanner.test.cjs` 可检查信号处理。安装 Chrome 和 Playwright 后，运行 `node tests/browser.cjs` 可验证三张内置示例与原图的灰度和音频是否一致，并检查手扫、导出与回读。
 
-试扫 PDF 中的 Hello 参考条码来自 [hide63414/HowToMakeBarcoder](https://github.com/hide63414/HowToMakeBarcoder)，参见[原项目的 MIT 许可证](output/pdf/HowToMakeBarcoder-LICENSE.txt)。
+三张示例原图及试扫 PDF 所用的 Hello 条码来自 [hide63414/HowToMakeBarcoder](https://github.com/hide63414/HowToMakeBarcoder/tree/main/Barcodes)，参见[原项目的 MIT 许可证](output/pdf/HowToMakeBarcoder-LICENSE.txt)。原图放在 `examples/`，`js/examples.js` 内嵌每张图中央一行的灰度列，方便解压后离线演奏。
 
 ### 乐谱编写
 
