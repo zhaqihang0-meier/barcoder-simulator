@@ -1,0 +1,13 @@
+.DS_Store
+Thumbs.db
+*.log
+node_modules/
+/tmp/
+/output/*
+!/output/Barcoder-preview.png
+!/output/Barcoder-voice-preview.png
+!/output/pdf/
+/output/pdf/*
+!/output/pdf/Barcoder-AB.pdf
+!/output/pdf/Barcoder-Hello-ABC.pdf
+!/output/pdf/HowToMakeBarcoder-LICENSE.txt

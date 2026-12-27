@@ -4,162 +4,233 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Barcoder — 条纹贝斯</title>
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=optics-1">
 </head>
 <body>
-  <div id="audio-unlock-overlay" class="audio-unlock-overlay" aria-hidden="false">
-    <div class="audio-unlock-card">
-      <p class="audio-unlock-title" data-i18n="unlock.title">启动音频引擎</p>
-      <p class="audio-unlock-desc" data-i18n="unlock.desc">浏览器要求一次点击后才能播放声音</p>
-      <button type="button" id="audio-unlock-btn" class="audio-unlock-btn" data-i18n="unlock.btn">点击开始演奏</button>
-      <p id="audio-unlock-status" class="audio-unlock-status"></p>
-    </div>
-  </div>
-
-  <header class="site-header">
-    <h1>Barcoder</h1>
-    <p class="subtitle" data-i18n="meta.subtitle">条码贝斯 · 激光扫码枪模拟器</p>
-    <p class="site-author">
-      <span data-i18n="meta.authorBy">by</span>
-      <a href="https://search.bilibili.com/all?keyword=%E6%A5%B5%E6%9D%B1%E8%B8%8A%E7%BE%8AMeier" target="_blank" rel="noopener noreferrer">極東踊羊Meier</a>
-      <span class="site-author-sep" aria-hidden="true"> · </span>
-      <a href="https://www.electronicosfantasticos.com/en/" target="_blank" rel="noopener noreferrer" data-i18n="meta.efLink" title="ELECTRONICOS FANTASTICOS!">ELECTRONICOS FANTASTICOS!</a>
-    </p>
-    <nav class="lang-bar" id="barcoder-lang-bar" aria-label="Language">
+  <header class="mast">
+    <h1 aria-label="Barcoder">
+      <svg class="mark" viewBox="0 0 272 39" fill="none" stroke="currentColor" stroke-width="2.15" role="img" aria-label="BARCODER">
+        <path d="M2 1V38 M6 1V38 M10 2H19A8.5 8.5 0 0 1 19 19H10 M10 19H20A9 9 0 0 1 20 37H10 M34 38L49 2L64 38 M40 24H58 M69 1V38 M73 2H81A10 10 0 0 1 81 22H75L92 38 M128 8A18 18 0 1 0 128 31"/>
+        <circle cx="152" cy="19.5" r="17.8"/><circle class="eye" cx="152" cy="19.5" r="6.2" fill="#ff3426" stroke="none"/>
+        <path d="M177 1V38 M181 2H186A17.5 17.5 0 0 1 186 37H181 M236 2H212V37H236 M216 19H232 M243 1V38 M247 2H256A10 10 0 0 1 256 22H249L268 38"/>
+      </svg>
+    </h1>
+    <nav class="bass-play-mode" aria-label="Play mode">
+      <label class="play-mode-option"><input type="radio" name="bass-play-mode" value="barcode" checked><span data-i18n="play.barcode">条码演奏</span></label>
+      <label class="play-mode-option"><input type="radio" name="bass-barcode-type" value="audio"><span data-i18n="bar.audio">语音转条码</span></label>
+      <label class="play-mode-option play-mode-option--score"><input type="radio" name="bass-play-mode" value="score"><span data-i18n="play.score">乐谱编写</span></label>
+    </nav>
+    <div class="tools">
+      <button class="icon" id="manual-open" data-i18n-title="ui.help" aria-label="Help"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9.1 9a3 3 0 1 1 4 2.8c-1 .4-1.1 1-1.1 2.2M12 16v1.8"/></svg></button>
+      <details class="locale">
+        <summary data-i18n-title="ui.language"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4.3" ry="9.5"/><path d="M2.5 12H21.5M4 6.6Q12 9 20 6.6M4 17.4Q12 15 20 17.4"/></svg><span id="lang-code">ZH</span></summary>
+        <nav class="lang-bar" id="barcoder-lang-bar" aria-label="Language">
       <button type="button" class="lang-btn" data-locale="zh-CN">简体中文</button>
       <button type="button" class="lang-btn" data-locale="zh-TW">繁體中文</button>
       <button type="button" class="lang-btn" data-locale="en">English</button>
       <button type="button" class="lang-btn" data-locale="es">Español</button>
       <button type="button" class="lang-btn" data-locale="ja">日本語</button>
     </nav>
+      </details>
+      <div class="audio-button">
+        <svg viewBox="0 0 26 24"><path d="M3 9H7L13 4V20L7 15H3Z" fill="currentColor"/><path class="sound-on" d="M16 7.5Q21 12 16 16.5M19.5 4Q28 12 19.5 20"/><path class="sound-off" d="M17 9L24 16M24 9L17 16"/></svg>
+        <div id="audio-unlock-overlay"><button type="button" id="audio-unlock-btn" data-i18n="ui.sound">开启声音</button></div>
+        <label id="master-toggle" hidden><input type="checkbox" id="bass-audio-on" checked><span id="sound-label"></span></label>
+      </div>
+    </div>
   </header>
-
-  <section id="panel-bass" class="panel active" role="main">
-    <nav class="bass-play-mode" aria-label="Play mode">
-      <label class="play-mode-option">
-        <input type="radio" name="bass-play-mode" value="barcode" checked>
-        <span class="play-mode-title" data-i18n="play.barcode">条码演奏</span>
-        <span class="play-mode-desc" data-i18n="play.barcodeDesc">八条竖纹、方框滑音、放射纹与自定义图片</span>
-      </label>
-      <label class="play-mode-option play-mode-option--score">
-        <input type="radio" name="bass-play-mode" value="score">
-        <span class="play-mode-title" data-i18n="play.score">乐谱编写</span>
-        <span class="play-mode-desc" data-i18n="play.scoreDesc">逐行作曲 · 滑音与合音 · MIDI 录入 · 导出 PNG</span>
-      </label>
-    </nav>
-
-    <div class="controls-grid">
-      <fieldset class="scan-panel">
-        <legend data-i18n="scan.legend">振镜 / 扫描</legend>
+  <p id="audio-unlock-status" role="status"></p>
+  <dialog id="manual">
+    <button id="manual-close" class="icon" aria-label="Close">×</button>
+    <h2 data-i18n="ui.help"></h2>
+    <h3 data-i18n="play.barcode"></h3>
+    <p data-i18n="ui.helpScan"></p>
+    <h3 data-i18n="bar.audio"></h3>
+    <p data-i18n="hint.audio"></p>
+    <h3 data-i18n="play.score"></h3>
+    <p data-i18n="hint.score"></p>
+    <p class="muted" data-i18n="ui.helpKeys"></p>
+  </dialog>
+  <main id="panel-bass">
+    <div class="stage-column">
+      <div class="stage-nav">
+        <div class="patterns" id="bass-barcode-panel">
+          <label><input type="radio" name="bass-barcode-type" value="wave" checked><svg viewBox="0 0 24 24"><path d="M2 18Q4 0 12 12T22 6 M2 12Q4 -4 12 6T22 1 M2 23Q4 6 12 18T22 12"/></svg><span data-i18n="ui.wave"></span></label>
+          <label><input type="radio" name="bass-barcode-type" value="vertical" ><svg viewBox="0 0 24 24"><path d="M3 3V21M6 3V21M10 3V21M12 3V21M17 3V21M20 3V21"/></svg><span data-i18n="bar.vertical"></span></label>
+          <label><input type="radio" name="bass-barcode-type" value="box" ><svg viewBox="0 0 24 24"><path d="M2 3V21M5 3V21M9 3V21M14 3V21M21 3V21"/></svg><span data-i18n="ui.gliss"></span></label>
+          <label><input type="radio" name="bass-barcode-type" value="box-radial" ><svg viewBox="0 0 24 24"><path d="M2 12L18 2M2 12L22 7M2 12H23M2 12L22 17M2 12L18 22"/></svg><span data-i18n="ui.fan"></span></label>
+          <label><input type="radio" name="bass-barcode-type" value="image" ><svg viewBox="0 0 24 24"><path d="M2 3H22V21H2ZM2 18L9 11L13 15L17 11L22 16M15 7H17V9H15Z"/></svg><span data-i18n="bar.image"></span></label>
+        </div>
+        <div class="score-actions score-top">
+          <button id="score-back" type="button" class="btn btn-secondary" data-i18n="ui.undo"></button>
+          <button id="score-forward" type="button" class="btn btn-secondary" data-i18n="ui.redo"></button>
+          <button id="score-pin" type="button" class="btn btn-secondary" data-i18n="ui.pin"></button>
+          <button id="score-up" class="icon" aria-label="↑">↑</button><button id="score-down" class="icon" aria-label="↓">↓</button>
+        </div>
+        <div id="track-controls" class="hidden" role="group">
+      <button type="button" class="btn" id="track-play" data-i18n="bar.play" disabled>匀速读图</button>
+      <button type="button" class="btn btn-secondary" id="track-reverse" data-i18n="bar.back" disabled>倒放</button>
+      <button type="button" class="btn btn-secondary" id="track-stop" data-i18n="bar.stop" disabled>停止</button>
+      <select id="track-rate" aria-label="×"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+      <output id="track-position">—</output>
+    </div>
+        <button class="icon" id="focus-view" data-i18n-title="ui.focus" aria-label="Focus"><svg viewBox="0 0 24 24"><path d="M3 9V3H9M15 3H21V9M3 15V21H9M15 21H21V15"/></svg></button>
+      </div>
+      <div class="frame">
+        <div class="stage-wrap">
+          <canvas tabindex="0" id="bass-canvas" width="900" height="610" aria-label="Barcoder"></canvas>
+        </div>
+        <i></i><i></i><i></i><i></i>
+      </div>
+      <section class="inspection" hidden>
+        <div><span data-i18n="ui.zoom"></span><output id="gray-location"></output></div>
+        <canvas id="gray-detail" width="1536" height="96"></canvas>
+      </section>
+      <div class="feedback">
+        <output class="track-time">—</output>
+        <output id="point-speed">0 px/s</output>
+        <div class="pitch-meter">
+          <span class="freq" id="bass-freq-display">—</span> <small>Hz</small>
+          <span id="bass-note-display">—</span>
+        </div>
+        <canvas id="scope" width="500" height="98" aria-label="Waveform"></canvas>
+        <label class="volume">
+          <svg viewBox="0 0 24 24"><path d="M3 9H7L13 4V20L7 15H3Z M16 8Q20 12 16 16 M19 5Q26 12 19 19"/></svg>
+          <input type="range" aria-label="Volume" id="master-volume" min="0" max="100" value="68"><output id="volume-val">68%</output>
+        </label>
+      </div>
+      <div class="stage-caption"><span class="scan-line-label"></span><span id="scan-position"></span></div>
+      <div class="hints"><p id="wave-hint" class="hint" data-i18n="ui.waveHint"></p>
+<p class="hint" id="bass-vertical-hint" data-i18n-html="hint.vertical">移动鼠标到某条条码上，<strong>按住鼠标</strong>：激光线垂直于移动方向扫过该处条纹</p>
+    <p class="hint box-hint hidden" id="bass-box-hint" data-i18n="hint.box">方框内竖纹左密右疏，按住鼠标在框内横向移动可滑音</p>
+    <p class="hint box-hint hidden" id="bass-fan-hint" data-i18n-html="hint.fan">自左边中点<strong>直线</strong>放射，左密右疏；横向滑动可长滑音</p>
+    <p class="hint box-hint hidden" id="bass-image-hint" data-i18n-html="hint.image">中等长度乐谱会<strong>整图一屏</strong>显示；超长条才需 ↑↓ / 滚轮抽拉</p>
+    <p class="hint box-hint hidden" id="bass-audio-hint" data-i18n-html="hint.audio">按下并横向划过声轨，反向划动可倒放。</p>
+    <p class="hint box-hint hidden" id="bass-score-hint" data-i18n-html="hint.score">滑音行：顶=目标音高；合音可调交错；<strong>X</strong> 锁定编辑；振镜方向见上方扫描区</p></div>
+      <div class="track-actions">
+          <div class="score-actions score-actions--bar">
+            <button type="button" class="btn btn-secondary" id="bass-audio-test" data-i18n="bar.test">校准音</button>
+            <button type="button" class="btn btn-secondary" id="bass-audio-export" data-i18n="bar.audioExport" disabled>导出 PNG</button>
+            <button type="button" class="btn btn-secondary" id="bass-audio-print" data-i18n="bar.print" disabled>分条打印 A4</button>
+            <button type="button" class="btn btn-secondary" id="gray-compare" data-i18n="tone.compare" disabled>打印对照条</button>
+          </div>
+          <p class="control-note" id="bass-audio-status" role="status" data-i18n="bar.audioEmpty">未选择音频</p>
+      </div>
+    </div>
+    <aside class="settings">
+      <div class="control-head"><h2 id="instrument-title" data-i18n="ui.settings"></h2>
+        <button id="restore" class="icon" data-i18n-title="ui.reset" aria-label="Reset"><svg viewBox="0 0 24 24"><path d="M4.3 9A8.4 8.4 0 1 1 4 14M4 3V9H10"/></svg></button>
+      </div>
+      <div class="scan-panel">
+        <div class="scan-switch">
+          <button type="button" id="line-mode" aria-pressed="true" data-i18n="ui.line"></button>
+          <button type="button" id="bass-point" aria-pressed="false" data-i18n="scan.point">单点手扫</button>
+        </div>
+        <p class="point-note" data-i18n="scan.lineNote"></p>
         <div class="scan-sliders">
-          <label>
-            <span data-i18n="scan.mirrorFreq">帧率（振镜）</span> <span id="bass-mirror-val">22</span> <span id="bass-mirror-unit">Hz</span>
+          <label class="line-only"><span data-i18n="ui.frequency"></span>
             <input type="range" id="bass-mirror-freq" min="0" max="400" step="1" value="22">
+            <span class="unit">Hz</span>
           </label>
-          <p class="control-note" data-i18n="scan.mirrorNote">frameRate = 振镜频率；设为 0 时改为按住鼠标滑动手动扫描；滑块右侧可输入精确数值</p>
-          <label>
-            <span data-i18n="scan.lineWidth">扫描线宽</span> <span id="bass-scan-width-val">200</span> px
+          <label class="line-only"><span data-i18n="scan.lineWidth"></span>
             <input type="range" id="bass-scan-width" min="0" max="400" step="1" value="200">
+            <span class="unit">px</span>
           </label>
-          <p class="control-note" data-i18n="scan.lineNote">0 = 单点激光（沿移动轨迹采样，需在条纹上滑动）；线宽 × 帧率 ≈ 音高</p>
-          <label>
-            <span data-i18n="scan.laserWidth">激光线宽（移动平均）</span> <span id="bass-laser-width-val">2</span>
-            <input type="range" id="bass-laser-width" min="0" max="20" step="1" value="2">
+          <label class="point-only"><span data-i18n="ui.spot"></span>
+            <input type="range" id="point-spot" min="0" max="6" step="0.1" value="1">
+            <span class="unit">px</span>
           </label>
-          <label>
-            <span data-i18n="scan.lerp">平滑 Lerp</span> <span id="bass-lerp-val">0.5</span>
-            <input type="range" id="bass-lerp" min="0.1" max="1" step="0.1" value="0.5">
+          <label id="bass-density-wrap"><span data-i18n="bar.density"></span>
+            <input type="range" id="bass-global-density" min="0.1" max="8" step="0.05" value="1">
+            <span class="unit">×</span>
           </label>
         </div>
-        <div class="scan-dir-block">
-          <p class="control-note" data-i18n="scan.dirTitle">振镜方向：</p>
-          <div class="scan-radios">
-            <label class="barcode-type">
-              <input type="radio" name="bass-scan-lock" value="follow" checked> <span data-i18n="scan.follow">跟随鼠标（⊥ 移动方向）</span>
-            </label>
-            <label class="barcode-type">
-              <input type="radio" name="bass-scan-lock" value="horizontal"> <span data-i18n="scan.lockH">锁定横向</span>
-            </label>
-            <label class="barcode-type">
-              <input type="radio" name="bass-scan-lock" value="vertical"> <span data-i18n="scan.lockV">锁定纵向</span>
-            </label>
-            <p class="control-note" id="bass-idle-scan-note" data-i18n="scan.idleNote">跟随模式下，鼠标几乎不动时的默认方向：</p>
-            <div id="bass-idle-scan-wrap" class="scan-idle-radios">
-              <label class="barcode-type">
-                <input type="radio" name="bass-default-scan" value="horizontal" checked> <span data-i18n="scan.idleH">横向</span>
-              </label>
-              <label class="barcode-type">
-                <input type="radio" name="bass-default-scan" value="vertical"> <span data-i18n="scan.idleV">纵向</span>
-              </label>
-            </div>
+        <div class="scan-dir-block line-only">
+          <span data-i18n="ui.axis"></span>
+          <div class="directions">
+            <label><input type="radio" name="bass-scan-lock" value="horizontal" checked><span data-i18n="ui.horizontal"></span></label>
+            <label><input type="radio" name="bass-scan-lock" value="vertical"><span data-i18n="ui.vertical"></span></label>
+            <label><input type="radio" name="bass-scan-lock" value="follow"><span data-i18n="ui.follow"></span></label>
+            <label><input type="radio" name="bass-scan-lock" value="angle"><span data-i18n="ui.angle"></span></label>
+          </div>
+          <label id="angle-wrap" class="hidden"><input id="beam-angle" type="range" min="-90" max="90" step="1" value="30">°</label>
+          <p class="control-note" id="bass-idle-scan-note" data-i18n="scan.idleNote"></p>
+          <div id="bass-idle-scan-wrap">
+            <label><input type="radio" name="bass-default-scan" value="horizontal" checked> <span data-i18n="ui.horizontal"></span></label>
+            <label><input type="radio" name="bass-default-scan" value="vertical"> <span data-i18n="ui.vertical"></span></label>
           </div>
         </div>
-        <div class="scan-checks">
-          <label class="toggle">
-            <input type="checkbox" id="bass-mirror-swing" checked> <span data-i18n="scan.mirrorSwing">振镜往返（音频正反拼接）</span>
-          </label>
-          <label class="toggle">
-            <input type="checkbox" id="bass-barcode-window" checked> <span data-i18n="scan.window">Barcoder 窗函数</span>
-          </label>
-          <label class="toggle">
-            <input type="checkbox" id="bass-auto-volume" checked> <span data-i18n="scan.autoVol">随线宽自动音量</span>
-          </label>
-        </div>
-      </fieldset>
-      <fieldset id="bass-barcode-panel" class="barcode-panel">
-        <legend data-i18n="bar.legend">条码</legend>
-        <label id="bass-density-wrap">
-          <span data-i18n="bar.density">全局疏密</span> <span id="bass-density-val">1.0</span>×
-          <input type="range" id="bass-global-density" min="0.1" max="8" step="0.05" value="1">
-        </label>
-        <label class="barcode-type">
-          <input type="radio" name="bass-barcode-type" value="vertical" checked> <span data-i18n="bar.vertical">八条竖纹</span>
-        </label>
-        <label class="barcode-type">
-          <input type="radio" name="bass-barcode-type" value="box"> <span data-i18n="bar.box">方框滑音条码</span>
-        </label>
-        <label class="barcode-type">
-          <input type="radio" name="bass-barcode-type" value="box-radial"> <span data-i18n="bar.radial">方框放射纹</span>
-        </label>
-        <label class="barcode-type">
-          <input type="radio" name="bass-barcode-type" value="image"> <span data-i18n="bar.image">上传图片</span>
-        </label>
-        <label class="barcode-type">
-          <input type="radio" name="bass-barcode-type" value="audio"> <span data-i18n="bar.audio">语音转条码</span>
-        </label>
         <label class="file-label" id="bass-image-upload-wrap">
           <input type="file" id="bass-image-file" accept="image/*">
           <span data-i18n="bar.pickImage">选择图片（PNG/JPG 等）</span>
         </label>
         <p class="control-note" id="bass-image-name" data-i18n="bar.noImage">未选择图片时使用内置条纹</p>
-        <div id="bass-audio-barcode-wrap" class="audio-barcode-panel hidden">
-          <p class="audio-barcode-test-banner" data-i18n="bar.audioTestNote">! 测试：可以生成对应条码，但无法在网页进行扫描</p>
-          <p class="control-note" data-i18n="bar.audioIntro">波形横向铺展为竖条明暗；灰=静音，亮/暗=正负幅值。最长 10 秒。</p>
+        <label class="toggle switch line-only"><input type="checkbox" id="bass-mirror-swing" checked><span data-i18n="ui.swing"></span></label>
+        <details class="advanced line-only">
+          <summary data-i18n="ui.advanced"></summary>
+          <label><span data-i18n="ui.turn"></span> %<input type="range" id="beam-turn" min="0" max="100" value="0" step="1"></label>
+          <p class="control-note" data-i18n="ui.turnHint"></p>
+          <label><span data-i18n="ui.spot"></span> px<input type="range" id="bass-laser-width" min="0" max="20" step="0.1" value="2"></label>
+          <label><span data-i18n="ui.response"></span><input type="range" id="bass-lerp" min="0.1" max="1" step="0.1" value="0.5"></label>
+          <label class="toggle switch"><input type="checkbox" id="bass-barcode-window" checked><span data-i18n="scan.window"></span></label>
+          <label class="toggle switch"><input type="checkbox" id="bass-auto-volume" checked><span data-i18n="ui.auto"></span></label>
+        </details>
+        <details class="advanced" id="bass-per-bar-wrap"><summary data-i18n="ui.density"></summary>
+          <div class="density-sliders" id="bass-density-sliders"></div>
+        </details>
+      </div>
+<div id="bass-audio-barcode-wrap" class="audio-barcode-panel hidden">
+          <p class="control-note" data-i18n="bar.audioIntro">导入声音或已有的灰度条码图片。</p>
           <label class="file-label">
-            <input type="file" id="bass-audio-file" accept="audio/*">
-            <span data-i18n="bar.pickAudio">选择音频（WAV/MP3 等，≤10 秒）</span>
+            <span data-i18n="bar.pickAudio">选择音频或条码图片</span>
+            <input type="file" id="bass-audio-file" accept="audio/*,image/png,image/jpeg,image/webp">
           </label>
           <label>
-            <span data-i18n="bar.audioCps">采样密度</span> <span id="bass-audio-cps-val">140</span> <span data-i18n="bar.audioCpsUnit">列/秒</span>
-            <input type="range" id="bass-audio-cps" min="80" max="360" step="10" value="140">
+            <span data-i18n="bar.audioCps">采样密度</span> <span data-i18n="bar.audioCpsUnit">列/秒</span>
+            <select id="bass-audio-cps">
+              <option>4000</option><option>6000</option><option>8000</option>
+              <option selected>11025</option><option>12000</option><option>16000</option><option>22050</option>
+            </select>
           </label>
           <label>
-            <span data-i18n="bar.audioColW">列宽</span> <span id="bass-audio-colw-val">6</span> <span data-i18n="bar.audioColWUnit">px/列</span>
-            <input type="range" id="bass-audio-colw" min="3" max="16" step="1" value="6">
+            <span data-i18n="bar.speed">纸面扫速</span> <span id="bass-speed-val">800</span> mm/s
+            <input type="range" id="bass-speed" min="200" max="1600" step="25" value="800">
           </label>
-          <p class="control-note" data-i18n="bar.audioDensityNote">列宽越大打印后越容易匀速扫过；总宽 ≈ 时长×采样密度×列宽。导出 PNG 会再加宽列以便打印。</p>
-          <div class="score-actions score-actions--bar">
-            <button type="button" class="btn btn-secondary" id="bass-audio-convert" data-i18n="bar.audioConvert">生成条码</button>
-            <button type="button" class="btn btn-secondary" id="bass-audio-export" data-i18n="bar.audioExport">导出 PNG</button>
+          <label>
+            <span data-i18n="bar.spot">模拟光点直径</span> <span id="bass-spot-val">0</span> mm
+            <input type="range" id="bass-spot" min="0" max="0.6" step="0.05" value="0">
+          </label>
+          <p class="control-note" data-i18n="bar.audioDensityNote"></p>
+          <div class="gray-controls">
+            <div class="gray-presets">
+              <label><span data-i18n="tone.preset">灰度映射</span>
+                <select id="gray-mode">
+                  <option value="minmax" data-i18n="tone.minmax">最小值到最大值</option>
+                  <option value="reference" data-i18n="tone.reference">GitHub 参考</option>
+                  <option value="legacy" data-i18n="tone.legacy">旧版对称</option>
+                  <option value="original" data-i18n="tone.original" disabled>原图灰度</option>
+                </select>
+              </label>
+              <label class="toggle"><input type="checkbox" id="gray-auto" checked><span data-i18n="tone.auto">自动基准</span></label>
+              <label class="toggle"><input type="checkbox" id="gray-invert"><span data-i18n="tone.invert">黑白反相</span></label>
+              <button type="button" id="gray-reset" class="btn btn-secondary" data-i18n="tone.reset">重置微调</button>
+            </div>
+            <label><span data-i18n="tone.center">基准灰度</span>
+              <input id="gray-center" type="range" min="0" max="255" value="128" step="1">
+            </label>
+            <label><span data-i18n="tone.contrast">对比度</span> %
+              <input id="gray-contrast" type="range" min="10" max="300" step="1" value="100">
+            </label>
+            <label>Gamma
+              <input id="gray-gamma" type="range" min="0.40" max="2.50" step="0.05" value="1">
+            </label>
+            <p class="control-note" id="gray-hint" data-i18n="tone.hint"></p>
+            <output id="gray-stats"></output>
           </div>
-          <p class="control-note" id="bass-audio-status" data-i18n="bar.audioEmpty">未选择音频</p>
-        </div>
-      </fieldset>
-    </div>
 
-    <div id="bass-score-panel" class="score-workspace hidden" role="region" aria-labelledby="score-workspace-title">
+        </div>
+<div id="bass-score-panel" class="score-workspace hidden" role="region" aria-labelledby="instrument-title">
       <header class="score-workspace-head">
-        <h2 id="score-workspace-title" data-i18n="score.legend">乐谱编写</h2>
         <p class="score-workspace-lead" data-i18n="score.enterNote">帧率与线宽已锁定（计音用 f≈帧率×线宽/条纹周期）；振镜方向可随时切换</p>
         <p class="score-locked" id="score-locked-summary">—</p>
       </header>
@@ -200,7 +271,7 @@
           <button type="button" class="btn btn-secondary" id="score-clear" data-i18n="score.clear">清空乐谱</button>
           <button type="button" class="btn" id="score-load-birthday" data-i18n="score.birthday">加载示例：生日快乐</button>
         </div>
-        <fieldset class="score-bulk-field">
+        <details class="advanced" open><summary data-i18n="score.bulkLegend"></summary><fieldset class="score-bulk-field">
           <legend data-i18n="score.bulkLegend">批量输入音名</legend>
           <p class="control-note" data-i18n="score.bulkHint">空格或逗号分隔；休止符用 - 或 rest；合音用 C4+E4 或 (C4 E4 G4)；缺省八度为 4</p>
           <div id="score-bulk-sync" class="score-bulk-sync" aria-live="polite">—</div>
@@ -225,7 +296,7 @@
           </div>
           <p class="control-note control-note--tight" id="score-bulk-status"></p>
         </fieldset>
-        <div class="score-export-options">
+        </details><details class="advanced"><summary data-i18n="score.export"></summary><div class="score-export-options">
           <span class="score-export-label" data-i18n="score.exportLabels">导出标注</span>
           <label class="score-export-choice">
             <input type="radio" name="score-export-labels" value="with" checked>
@@ -248,8 +319,9 @@
           </label>
           <button type="button" class="btn" id="score-export" data-i18n="score.export">导出 PNG</button>
         </div>
+        </details>
       </section>
-      <div class="score-tools-grid">
+      <details class="advanced"><summary data-i18n="score.editLegend"></summary><div class="score-tools-grid">
         <fieldset class="score-edit-field">
           <legend data-i18n="score.editLegend">编辑选中行</legend>
           <p class="control-note" id="score-edit-target" data-i18n-html="score.editAim">鼠标指向某行后按 <strong>X</strong> 锁定编辑</p>
@@ -303,7 +375,7 @@
             <button type="button" class="btn btn-secondary" id="score-chord-single" data-i18n="score.chordSingle">改回单音</button>
           </div>
         </fieldset>
-        <fieldset class="score-midi-field">
+        </div></details><details class="advanced"><summary data-i18n="score.midiLegend"></summary><div><fieldset class="score-midi-field">
           <legend data-i18n="score.midiLegend">MIDI 录入</legend>
           <div class="score-edit-row">
             <button type="button" class="btn btn-secondary" id="score-midi-connect" data-i18n="score.midiConnect">连接 MIDI 设备</button>
@@ -319,45 +391,22 @@
           </label>
           <p class="control-note control-note--tight score-midi-status" id="score-midi-status" data-i18n="midi.disconnected">未连接 · 点击「连接 MIDI 设备」</p>
         </fieldset>
-      </div>
-    </div>
-
-    <div class="per-bar-controls" id="bass-per-bar-wrap">
-      <p class="hint" data-i18n="bar.perBarHint">每条码可单独调节疏密（竖纹模式）</p>
-      <div class="density-sliders" id="bass-density-sliders"></div>
-    </div>
-
-    <div class="play-area">
-      <div class="stage-wrap">
-        <canvas id="bass-canvas" width="900" height="880" data-i18n-title="canvas.stage" aria-label="条纹贝斯演奏区"></canvas>
-        <span class="scan-line-label" data-i18n="hint.scanDefault">按住鼠标扫描 · 滚轮调线宽</span>
-      </div>
-      <aside class="stage-pitch-panel" aria-label="Pitch">
-        <fieldset class="pitch-display">
-          <legend data-i18n="pitch.legend">实时音高</legend>
-          <div class="pitch-meter" id="bass-pitch-meter">
-            <span class="freq" id="bass-freq-display">—</span>
-            <span class="note" id="bass-note-display">Hz</span>
-          </div>
-          <label class="toggle">
-            <input type="checkbox" id="bass-audio-on" checked> <span data-i18n="pitch.audioOn">发声</span>
-          </label>
-        </fieldset>
-      </aside>
-    </div>
-    <p class="hint" id="bass-vertical-hint" data-i18n-html="hint.vertical">移动鼠标到某条条码上，<strong>按住鼠标</strong>：激光线垂直于移动方向扫过该处条纹</p>
-    <p class="hint box-hint hidden" id="bass-box-hint" data-i18n="hint.box">方框内竖纹左密右疏，按住鼠标在框内横向移动可滑音</p>
-    <p class="hint box-hint hidden" id="bass-fan-hint" data-i18n-html="hint.fan">自左边中点<strong>直线</strong>放射，左密右疏；横向滑动可长滑音</p>
-    <p class="hint box-hint hidden" id="bass-image-hint" data-i18n-html="hint.image">中等长度乐谱会<strong>整图一屏</strong>显示；超长条才需 ↑↓ / 滚轮抽拉</p>
-    <p class="hint box-hint hidden" id="bass-audio-hint" data-i18n-html="hint.audio">振镜<strong>停摆</strong>（帧率 0）、<strong>单点</strong>激光、<strong>锁定横向</strong>；按住鼠标沿条码左右匀速划过即可还原语音</p>
-    <p class="hint box-hint hidden" id="bass-score-hint" data-i18n-html="hint.score">滑音行：顶=目标音高；合音可调交错；<strong>X</strong> 锁定编辑；振镜方向见上方扫描区</p>
-  </section>
-
+      </div></details></div>
+    </aside>
+  </main>
   <footer class="site-footer">
-    <p data-i18n="footer.formula">光电脉冲 → 音频 · f ≈ 帧率 × 线宽 / 条纹周期（Processing Barcoder 一致）</p>
+    <p class="site-author">
+      <span data-i18n="meta.authorBy">by</span>
+      <a href="https://search.bilibili.com/all?keyword=%E6%A5%B5%E6%9D%B1%E8%B8%8A%E7%BE%8AMeier" target="_blank" rel="noopener noreferrer">極東踊羊Meier</a>
+      <span class="site-author-sep" aria-hidden="true"> · </span>
+      <a href="https://www.electronicosfantasticos.com/en/" target="_blank" rel="noopener noreferrer" data-i18n="meta.efLink" title="ELECTRONICOS FANTASTICOS!">ELECTRONICOS FANTASTICOS!</a>
+    </p>
+    <span>BARCODER　/　OPTICAL SOUND</span>
   </footer>
-
-  <script src="js/i18n.js"></script>
-  <script src="js/app.js" defer></script>
+  <script src="js/scanner.js"></script>
+  <script src="js/i18n.js?v=optics-1"></script>
+  <script src="js/optics.js"></script>
+  <script src="js/track.js"></script>
+  <script src="js/app.js?v=optics-1" defer></script>
 </body>
 </html>

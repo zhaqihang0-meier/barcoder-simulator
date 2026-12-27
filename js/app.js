@@ -1,5 +1,5 @@
 /**
- * Barcoder 单文件入口（普通 script，支持 file:// 与本地服务器）
+ * Barcoder 页面入口（普通 script，支持 file:// 与本地服务器）
  */
 (function () {
   "use strict";
@@ -30,18 +30,12 @@
   const CANVAS_HEIGHT = 880;
   /** 语音转条码：最长音频（秒） */
   const AUDIO_BARCODE_MAX_SEC = 10;
-  /** 语音转条码：每秒采样列数（时间细节，与列宽相乘得总长度） */
-  const AUDIO_BARCODE_DEFAULT_CPS = 140;
-  /** 每列像素宽度（打印/扫码枪扫过时的“条纹”宽度，越大越易匀速扫描） */
-  const AUDIO_BARCODE_DEFAULT_COL_W = 6;
   /** 宽铺满后高度不超过视口此倍数时，整图缩放入一屏（避免短谱频繁抽拉） */
   const IMAGE_ONE_SCREEN_RATIO = 1.45;
   /** 导出 PNG 时的倍率（打印更清晰） */
   const BARCODE_EXPORT_SCALE = 4;
-  /** 语音条码预览区高度（逻辑像素）；宽度按条码全长比例展开 */
+  /** 语音条码预览高度。读图使用原始像素，与显示缩放无关。 */
   const AUDIO_BARCODE_VIEW_HEIGHT = 240;
-  /** 语音条码内部渲染倍率（预览也使用，避免列平均糊成一片） */
-  const AUDIO_BARCODE_RENDER_SCALE = 2;
   /** 绘制时条纹周期下限（像素），保证黑白各至少 1px */
   const BARCODE_MIN_PERIOD_PX = 2;
   /** A4 @ 96dpi（× BARCODE_EXPORT_SCALE ≈ 300dpi 打印） */
@@ -83,28 +77,12 @@
     a.click();
   }
 
-  /** Processing Barcoder 式：沿线采样 → 移动平均 → 振镜正反拼接 → 播放 */
-  function getLinePixels(x1, y1, x2, y2) {
-    const pts = [];
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const steps = Math.max(Math.abs(dx), Math.abs(dy), 1);
-    const xi = dx / steps;
-    const yi = dy / steps;
-    for (let i = 0; i <= steps; i++) {
-      pts.push({ x: x1 + xi * i, y: y1 + yi * i });
-    }
-    return pts;
-  }
-
   function syncCanvasResolution(canvas, ctx, logW, logH) {
     const dpr = window.devicePixelRatio || 1;
     const cw = canvas.clientWidth;
     if (cw <= 0) return canvas._barcoderScale || 1;
-    const ch = canvas.clientHeight || Math.round(cw * (logH / logW));
     const scaleX = cw / logW;
-    const scaleY = ch / logH;
-    const scale = Math.min(Math.max(dpr, scaleX, scaleY), 4);
+    const scale = Math.min(Math.max(1, dpr*scaleX), 3);
     const bw = Math.round(logW * scale);
     const bh = Math.round(logH * scale);
     if (canvas.width !== bw || canvas.height !== bh || canvas._barcoderScale !== scale) {
@@ -116,202 +94,15 @@
     return scale;
   }
 
-  function sampleLineBrightness(ctx, w, h, p1, p2) {
-    const pw = ctx.canvas.width;
-    const ph = ctx.canvas.height;
-    const img = ctx.getImageData(0, 0, pw, ph).data;
-    const sx = pw / w;
-    const sy = ph / h;
-    const pts = getLinePixels(p1.x * sx, p1.y * sy, p2.x * sx, p2.y * sy);
-    const out = new Float32Array(pts.length);
-    for (let i = 0; i < pts.length; i++) {
-      const x = clamp(Math.floor(pts[i].x), 0, pw - 1);
-      const y = clamp(Math.floor(pts[i].y), 0, ph - 1);
-      const idx = (y * pw + x) * 4;
-      const lum = (img[idx] + img[idx + 1] + img[idx + 2]) / (3 * 255);
-      out[i] = lum * 2 - 1;
-    }
-    return out;
-  }
-
-  function samplePointBrightness(ctx, w, h, x, y) {
-    const pw = ctx.canvas.width;
-    const ph = ctx.canvas.height;
-    const img = ctx.getImageData(0, 0, pw, ph).data;
-    const sx = pw / w;
-    const sy = ph / h;
-    const px = clamp(Math.floor(x * sx), 0, pw - 1);
-    const py = clamp(Math.floor(y * sy), 0, ph - 1);
-    const idx = (py * pw + px) * 4;
-    const lum = (img[idx] + img[idx + 1] + img[idx + 2]) / (3 * 255);
-    return new Float32Array([lum * 2 - 1]);
-  }
-
-  function averageSmoothing(dat, windowSize, lerpRatio, useWindow, volume) {
-    if (dat.length < 1) return new Float32Array(0);
-    const ws = Math.floor(windowSize);
-    if (ws <= 0) {
-      const out = new Float32Array(dat.length);
-      out.set(dat);
-      if (useWindow && out.length > 1) {
-        const n = out.length;
-        for (let i = 0; i < n; i++) {
-          out[i] *= 0.65 - 0.35 * Math.cos((2 * Math.PI * i) / Math.max(1, n - 1));
-        }
-      }
-      if (volume !== 1) {
-        for (let i = 0; i < out.length; i++) out[i] *= volume;
-      }
-      return out;
-    }
-    if (dat.length < 2) {
-      const out = new Float32Array(dat.length);
-      out.set(dat);
-      if (volume !== 1) {
-        for (let i = 0; i < out.length; i++) out[i] *= volume;
-      }
-      return out;
-    }
-    const win = Math.max(1, Math.min(ws, dat.length - 1));
-    const out = new Float32Array(dat.length - win);
-    let sum = 0;
-    for (let i = 0; i < win; i++) sum += dat[i];
-    let smoothed = sum / win;
-    out[0] = smoothed;
-    for (let i = 1; i < out.length; i++) {
-      sum -= dat[i - 1];
-      sum += dat[i + win - 1];
-      smoothed += (sum / win - smoothed) * lerpRatio;
-      out[i] = smoothed;
-    }
-    if (useWindow) {
-      const n = out.length;
-      for (let i = 0; i < n; i++) {
-        out[i] *= 0.65 - 0.35 * Math.cos((2 * Math.PI * i) / Math.max(1, n - 1));
-      }
-    }
-    if (volume !== 1) {
-      for (let i = 0; i < out.length; i++) out[i] *= volume;
-    }
-    return out;
-  }
-
-  function removeDc(samples) {
-    const out = new Float32Array(samples.length);
-    let sum = 0;
-    for (let i = 0; i < samples.length; i++) sum += samples[i];
-    const mean = sum / samples.length;
-    for (let i = 0; i < samples.length; i++) out[i] = samples[i] - mean;
-    return out;
-  }
-
-  function signalStats(samples) {
-    let min = Infinity;
-    let max = -Infinity;
-    let crossings = 0;
-    for (let i = 0; i < samples.length; i++) {
-      const v = samples[i];
-      if (v < min) min = v;
-      if (v > max) max = v;
-      if (i > 0 && (samples[i - 1] >= 0) !== (v >= 0)) crossings++;
-    }
-    return { peak: max - min, crossings };
-  }
-
-  /** 纯白/纯黑等无条纹调制时不发声 */
-  function isAudibleStripe(samples) {
-    if (samples.length < 2) return false;
-    const ac = removeDc(samples);
-    const { peak, crossings } = signalStats(ac);
-    return peak >= 0.1 && crossings >= 2;
-  }
-
-  function applyEdgeFade(samples, ratio) {
-    const n = samples.length;
-    if (n < 4) return samples;
-    const fadeLen = Math.max(2, Math.floor(n * ratio));
-    const out = new Float32Array(samples);
-    out.set(samples);
-    for (let i = 0; i < fadeLen; i++) {
-      const g = (i + 1) / fadeLen;
-      out[i] *= g;
-      out[n - 1 - i] *= g;
-    }
-    return out;
-  }
-
-  function prepareBarcoderPlayback(samples) {
-    if (samples.length < 2) return null;
-    let ac = removeDc(samples);
-    const { peak, crossings } = signalStats(ac);
-    if (peak < 0.1 || crossings < 2) return null;
-    let peakAbs = 0;
-    for (let i = 0; i < ac.length; i++) peakAbs = Math.max(peakAbs, Math.abs(ac[i]));
-    if (peakAbs > 1e-5) {
-      const scale = 0.88 / peakAbs;
-      for (let i = 0; i < ac.length; i++) ac[i] *= scale;
-    }
-    return applyEdgeFade(ac, 0.08);
-  }
-
-  function buildBarcoderSound(smoothed, mirrorSwing) {
-    const n = smoothed.length;
-    if (n === 0) return new Float32Array(0);
-    if (n === 1) {
-      const v = smoothed[0];
-      if (Math.abs(v) < 0.05) return new Float32Array(0);
-      return new Float32Array([v, -v, v, -v]);
-    }
-    if (!mirrorSwing) {
-      const a = new Float32Array(n * 2);
-      a.set(smoothed, 0);
-      a.set(smoothed, n);
-      return a;
-    }
-    const a = new Float32Array(n * 2);
-    a.set(smoothed, 0);
-    for (let i = 0; i < n; i++) a[n * 2 - 1 - i] = smoothed[i];
-    return a;
-  }
-
-  function estimatePitchFromSamples(samples, sampleRate) {
-    if (samples.length < 4) return 0;
-    let crossings = 0;
-    for (let i = 1; i < samples.length; i++) {
-      if ((samples[i - 1] >= 0) !== (samples[i] >= 0)) crossings++;
-    }
-    return (crossings / 2) * (sampleRate / samples.length);
-  }
-
-  /** Processing: sampleRate = frame_rate × scanWidth；f ≈ frame_rate × scanWidth / period */
   function barcoderPitchHz(mirrorFreq, scanSpan, period) {
     if (!period || period <= 0 || mirrorFreq <= 0) return 0;
     return (mirrorFreq * scanSpan) / period;
   }
 
-  function resampleLinear(samples, outLen) {
-    const out = new Float32Array(outLen);
-    if (samples.length < 1 || outLen < 1) return out;
-    if (samples.length === 1) {
-      out.fill(samples[0]);
-      return out;
-    }
-    for (let i = 0; i < outLen; i++) {
-      const pos = (i / Math.max(1, outLen - 1)) * (samples.length - 1);
-      const i0 = Math.floor(pos);
-      const i1 = Math.min(samples.length - 1, i0 + 1);
-      const f = pos - i0;
-      out[i] = samples[i0] * (1 - f) + samples[i1] * f;
-    }
-    return out;
-  }
-
-  /** 八条竖纹布局：随画布尺寸铺满演奏区（与方框模式相近留白比例） */
   function getVerticalBarsLayout(w, h) {
-    const marginY = Math.round(h * 0.05);
-    const labelCol = Math.round(w * 0.05);
-    const marginX = Math.round(w * 0.05);
-    const startX = labelCol + 28;
+    const marginY = Math.round(h * 0.025);
+    const marginX = Math.round(w * 0.025);
+    const startX = marginX;
     const barW = Math.max(160, w - startX - marginX);
     const availH = h - marginY * 2;
     const gap = Math.max(8, Math.round(availH * 0.014));
@@ -322,92 +113,35 @@
       startX,
       startY: marginY,
       gap,
-      labelX: labelCol,
     };
   }
 
-  class BarcoderSamplePlayer {
-    constructor() {
-      this.ctx = null;
-      this.master = null;
-      this.fadeGain = null;
-      this.source = null;
-      this.ready = false;
-      this.enabled = false;
-    }
-
-    init(ctx) {
-      if (this.ready && this.ctx === ctx) return;
-      this.ctx = ctx;
-      this.master = ctx.createGain();
-      this.master.gain.value = 0;
-      this.fadeGain = ctx.createGain();
-      this.fadeGain.gain.value = 0;
-      this.fadeGain.connect(this.master);
-      this.master.connect(ctx.destination);
-      this.ready = true;
-    }
-
-    setEnabled(on) {
-      this.enabled = on;
-      if (this.master) this.master.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.02);
-      if (!on) this.stop();
-    }
-
-    stop() {
-      if (this.source) {
-        try {
-          this.source.stop();
-        } catch (e) {}
-        this.source.disconnect();
-        this.source = null;
+  // Draw two interleaved waves as a continuous optical grating. Each
+  // stripe is bounded by the same monotone coordinate field.
+  function drawWave(ctx, w, h, density) {
+    const count = Math.round(55 * density);
+    const xAt = (u, v) => {
+      const x = u * 2 - 1, y = v * 2 - 1;
+      const r = Math.hypot(x * 1.14, y * .76);
+      const warp = .096 * Math.sin(y*3.4 + x*2.6) +
+        .062 * Math.sin(5.4*r - 1.7*y + .6) + .034*Math.cos(3*x - 4*y);
+      return (u + warp) * w;
+    };
+    ctx.fillStyle="#080808";
+    for(let i=-Math.ceil(count*.22);i<count*1.23;i++){
+      ctx.beginPath();
+      const a=i/count;
+      for(let j=0;j<=150;j++){
+        const v=j/150;
+        ctx.lineTo(xAt(a,v),v*h);
       }
-      if (this.fadeGain && this.ctx) {
-        this.fadeGain.gain.cancelScheduledValues(this.ctx.currentTime);
-        this.fadeGain.gain.value = 0;
+      for(let j=150;j>=0;j--){
+        const v=j/150;
+        const duty=.49+.18*Math.sin(a*7+v*4)*Math.cos(v*6-a*3);
+        ctx.lineTo(xAt(a+duty/count,v),v*h);
       }
-    }
-
-  /**
-   * 按 Processing 的 targetSampleRate 播放；Web Audio 用设备采样率建 buffer 并重采样保音高。
-   * targetSampleRate = frame_rate × scanWidth（可低于 8kHz，与 Minim 一致）。
-   */
-    play(samples, targetSampleRate) {
-      if (!this.ready || !this.enabled) return;
-      const prepared = prepareBarcoderPlayback(samples);
-      if (!prepared || prepared.length < 2) return;
-
-      const targetSr = Math.max(1, targetSampleRate);
-      const ctxSr = this.ctx.sampleRate;
-      const outLen = Math.max(2, Math.round((prepared.length * ctxSr) / targetSr));
-      const t = this.ctx.currentTime;
-      const fade = 0.004;
-
-      if (this.source) {
-        try {
-          this.fadeGain.gain.cancelScheduledValues(t);
-          this.fadeGain.gain.setTargetAtTime(0, t, fade);
-          this.source.stop(t + fade + 0.005);
-        } catch (e) {}
-        this.source.disconnect();
-        this.source = null;
-      }
-
-      try {
-        const resampled = resampleLinear(prepared, outLen);
-        const buf = this.ctx.createBuffer(1, outLen, ctxSr);
-        buf.copyToChannel(resampled, 0);
-        const src = this.ctx.createBufferSource();
-        src.buffer = buf;
-        src.connect(this.fadeGain);
-        this.fadeGain.gain.cancelScheduledValues(t);
-        this.fadeGain.gain.setValueAtTime(0, t);
-        this.fadeGain.gain.linearRampToValueAtTime(1, t + fade);
-        src.start(t);
-        this.source = src;
-      } catch (e) {
-        console.warn("Barcoder: 播放失败", e);
-      }
+      ctx.closePath();
+      ctx.fill();
     }
   }
 
@@ -467,10 +201,10 @@
 
   function getGlissandoBoxGeom(w, h) {
     return {
-      x: Math.round(w * 0.2),
-      y: Math.round(h * 0.1),
-      w: Math.round(w * 0.6),
-      h: Math.round(h * 0.78),
+      x: Math.round(w * 0.025),
+      y: Math.round(h * 0.04),
+      w: Math.round(w * 0.95),
+      h: Math.round(h * 0.92),
       minPeriod: 6,
       maxPeriod: 72,
     };
@@ -505,21 +239,6 @@
       black = !black;
     }
 
-    ctx.strokeStyle = "#000";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(g.x, g.y, g.w, g.h);
-    ctx.fillStyle = "#888";
-    ctx.font = "12px sans-serif";
-    ctx.fillText(t("canvas.high"), g.x + 8, g.y + 18);
-    ctx.fillText(t("canvas.low"), g.x + g.w - 22, g.y + 18);
-  }
-
-  function periodAtBoxX(x, w, h, globalDensity) {
-    const g = getGlissandoBoxGeom(w, h);
-    const t = clamp((x - g.x) / g.w, 0, 1);
-    const minP = Math.max(3, g.minPeriod / globalDensity);
-    const maxP = Math.max(minP + 6, g.maxPeriod / globalDensity);
-    return minP + t * (maxP - minP);
   }
 
   function boxRadialApex(w, h) {
@@ -569,16 +288,6 @@
     return { g, ax, ay, angles };
   }
 
-  function periodAtBoxRadial(px, py, w, h, globalDensity) {
-    const { ax, ay, angles } = buildRadialRayAngles(w, h, globalDensity);
-    const theta = Math.atan2(py - ay, px - ax);
-    const r = Math.max(6, Math.hypot(px - ax, py - ay));
-    let i = 0;
-    while (i < angles.length - 2 && angles[i + 1] < theta) i++;
-    const dTheta = Math.max(angles[i + 1] - angles[i], 0.002);
-    return Math.max(3, r * dTheta);
-  }
-
   /** 方框内自左边中点：直线射线铺满方框（无上下三角留白） */
   function drawBoxRadialFan(ctx, w, h, globalDensity) {
     prepareSmoothBarcodeCtx(ctx);
@@ -600,42 +309,6 @@
       ctx.fill();
     }
     ctx.restore();
-    ctx.strokeStyle = "#000";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(g.x, g.y, g.w, g.h);
-    ctx.fillStyle = "#e00";
-    ctx.beginPath();
-    ctx.arc(ax, ay, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#888";
-    ctx.font = "12px sans-serif";
-    ctx.fillText(t("canvas.high"), g.x + 10, ay + 4);
-    ctx.fillText(t("canvas.low"), g.x + g.w - 22, ay + 4);
-  }
-
-  function getAudioBarcodeViewPlan(img) {
-    if (!img || !img.complete || img.width < 1 || img.height < 1) {
-      return {
-        logicalW: CANVAS_WIDTH,
-        logicalH: AUDIO_BARCODE_VIEW_HEIGHT,
-        scale: 1,
-      };
-    }
-    const scale = AUDIO_BARCODE_VIEW_HEIGHT / img.height;
-    return {
-      logicalW: Math.max(1, Math.ceil(img.width * scale)),
-      logicalH: AUDIO_BARCODE_VIEW_HEIGHT,
-      scale,
-    };
-  }
-
-  function drawAudioBarcodeImage(ctx, w, h, img) {
-    prepareBarcodeCtx(ctx);
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, w, h);
-    if (img && img.complete) {
-      ctx.drawImage(img, 0, 0, img.width, img.height, 0, 0, w, h);
-    }
   }
 
   function getImageDisplayPlan(w, h, img) {
@@ -711,140 +384,17 @@
     return out;
   }
 
-  /** 单列时间窗：峰值保瞬态 + RMS 保能量，避免均值把相邻列抹成同一灰度 */
-  function sampleAudioColumn(mono, i0, i1) {
-    if (i1 <= i0) return { env: 0, sign: 0 };
-    let peak = 0;
-    let peakVal = 0;
-    let sumSq = 0;
-    const n = i1 - i0;
-    for (let i = i0; i < i1; i++) {
-      const v = mono[i];
-      const av = Math.abs(v);
-      if (av > peak) {
-        peak = av;
-        peakVal = v;
-      }
-      sumSq += v * v;
-    }
-    const rms = Math.sqrt(sumSq / n);
-    const env = peak * 0.8 + rms * 0.2;
-    const sign = Math.abs(peakVal) > 1e-10 ? Math.sign(peakVal) : 0;
-    return { env, sign };
-  }
-
-  function contrastStretchAudioColumns(envelopes) {
-    const vals = [];
-    for (let i = 0; i < envelopes.length; i++) {
-      if (envelopes[i] > 1e-9) vals.push(envelopes[i]);
-    }
-    vals.sort((a, b) => a - b);
-    const n = vals.length;
-    if (n < 2) {
-      const peak = n ? vals[0] : 1;
-      return { floor: 0, span: Math.max(peak, 1e-8) };
-    }
-    const floor = vals[Math.min(n - 1, Math.floor(n * 0.025))];
-    const ceil = vals[Math.min(n - 1, Math.floor(n * 0.985))];
-    return { floor, span: Math.max(ceil - floor, 1e-8) };
-  }
-
-  /**
-   * 语音波形 → 横向条码：先按 columnsPerSec 采样，再每列铺 columnWidthPx 像素宽竖条
-   * options.columnMul / verticalScale 用于导出时加宽列、加高（打印更清晰）
-   */
-  function buildAudioWaveformBarcode(
-    mono,
-    sampleRate,
-    durationSec,
-    columnsPerSec,
-    columnWidthPx,
-    outHeight,
-    options
-  ) {
-    options = options || {};
-    const vScale = Math.max(1, options.verticalScale || 1);
-    const colMul = Math.max(1, options.columnMul || 1);
-    const cps = Math.max(20, columnsPerSec);
-    const colW = Math.max(1, Math.round(columnWidthPx * colMul));
-    const numCols = Math.max(1, Math.ceil(durationSec * cps));
-    const width = numCols * colW;
-    const height = Math.max(1, Math.round(outHeight * vScale));
-    const envelopes = new Float32Array(numCols);
-    const signs = new Float32Array(numCols);
-
-    for (let c = 0; c < numCols; c++) {
-      const t0 = (c / cps) * sampleRate;
-      const t1 = ((c + 1) / cps) * sampleRate;
-      const i0 = Math.max(0, Math.floor(t0));
-      const i1 = Math.min(mono.length, Math.ceil(t1));
-      const col = sampleAudioColumn(mono, i0, i1);
-      envelopes[c] = col.env;
-      signs[c] = col.sign;
-    }
-
-    const { floor, span } = contrastStretchAudioColumns(envelopes);
-    const silenceCut = floor * 1.08;
-    const gain = 1.08;
-
-    const c = document.createElement("canvas");
-    c.width = width;
-    c.height = height;
-    const ctx = c.getContext("2d");
-    prepareBarcodeCtx(ctx);
-    ctx.fillStyle = "#808080";
-    ctx.fillRect(0, 0, width, height);
-
-    for (let col = 0; col < numCols; col++) {
-      let level = 0;
-      if (envelopes[col] > silenceCut) {
-        level = clamp(((envelopes[col] - floor) / span) * gain, 0, 1);
-      }
-      const signed = signs[col] * level;
-      const gray = Math.round(clamp(signed * 0.5 + 0.5, 0, 1) * 255);
-      ctx.fillStyle = "rgb(" + gray + "," + gray + "," + gray + ")";
-      ctx.fillRect(col * colW, 0, colW, height);
-    }
-    c._audioBarcodeMeta = { cols: numCols, colW, cps, pxPerSec: cps * colW };
-    return c;
-  }
-
-  function audioBarcodePxPerSec(cps, colW) {
-    return Math.round(cps * colW);
-  }
-
-  function canvasToImage(canvas) {
-    return new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = reject;
-      img.src = canvas.toDataURL("image/png");
-    });
-  }
-
   function drawBassScene(ctx, w, h, barDensities, globalDensity, mode, customImage, imageScrollY) {
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, w, h);
-    if (mode === "audio") {
-      if (customImage && customImage.complete) {
-        drawAudioBarcodeImage(ctx, w, h, customImage);
-      } else {
-        ctx.fillStyle = "#999";
-        ctx.font = "16px sans-serif";
-        ctx.fillText(t("canvas.pickAudio"), w * 0.22, h * 0.5);
-      }
-      return;
-    }
+    if (mode === "audio") return;
     if (mode === "image") {
       if (customImage && customImage.complete) {
         drawScrollableImage(ctx, w, h, customImage, imageScrollY || 0);
-      } else {
-        ctx.fillStyle = "#999";
-        ctx.font = "16px sans-serif";
-        ctx.fillText(t("canvas.pickImage"), w * 0.22, h * 0.5);
       }
       return;
     }
+    if(mode==="wave")return drawWave(ctx,w,h,globalDensity);
     if (mode === "vertical") {
       prepareBarcodeCtx(ctx);
       const L = getVerticalBarsLayout(w, h);
@@ -852,11 +402,8 @@
         const y0 = L.startY + i * (L.barH + L.gap);
         const d = barDensities[i] * globalDensity;
         const period = periodPxForDraw(clamp(100 / d, BARCODE_MIN_PERIOD_PX, 100));
-        const stripeNum = clamp(Math.floor(L.barW / period) + 2, 3, 200);
+        const stripeNum = clamp(Math.floor(L.barW / period) + 2, 3, 4096);
         drawRectStripesV(ctx, L.startX, y0, L.barW, L.barH, period, 0.5, stripeNum, BARCODE_MIN_PERIOD_PX, false);
-        ctx.fillStyle = "#666";
-        ctx.font = "12px sans-serif";
-        ctx.fillText(String(i + 1), L.labelX, y0 + L.barH * 0.5 + 4);
       }
     } else if (mode === "box-radial") {
       drawBoxRadialFan(ctx, w, h, globalDensity);
@@ -1181,11 +728,12 @@
   }
 
   function scoreRowYTop(L, rows, index) {
-    let y = L.topPad;
-    for (let i = 0; i < index; i++) {
-      y += scoreRowDrawHeight(rows[i], L.rowH) + L.rowGap;
+    if (L.source!==rows) {L.source=rows; L.tops=[L.topPad];}
+    while(L.tops.length<=index){
+      const i=L.tops.length-1;
+      L.tops.push(L.tops[i]+scoreRowDrawHeight(rows[i],L.rowH)+L.rowGap);
     }
-    return y;
+    return L.tops[index];
   }
 
   function scoreRowsTotalHeight(L, rows) {
@@ -1321,7 +869,7 @@
     if (!voice || !(voice.period > 0)) return;
     const { gliss, lengthMul, totalH } = glissMetrics(slotH, normalizeGliss(row));
     const pTop = voice.period;
-    const stripeNum = clamp(Math.floor(barW / pTop) + 2, 3, 200);
+    const stripeNum = clamp(Math.floor(barW / pTop) + 2, 3, 4096);
 
     if (lengthMul <= 1) {
       drawScoreRectStripesV(ctx, x, y, barW, slotH, pTop, 0.5, stripeNum, SCORE_STRIPE_PERIOD_MIN, false);
@@ -1372,7 +920,7 @@
       const v = voices[s % n];
       if (!v || !(v.period > 0)) continue;
       const sx = x + s * segW;
-      const stripeNum = clamp(Math.floor(segW / v.period) + 2, 3, 200);
+      const stripeNum = clamp(Math.floor(segW / v.period) + 2, 3, 4096);
       drawScoreRectStripesV(ctx, sx, y, segW, barH, v.period, 0.5, stripeNum, SCORE_STRIPE_PERIOD_MIN, false);
     }
   }
@@ -1516,7 +1064,7 @@
     const drawH = scoreRowDrawHeight(row, slotH);
     if (row.rest) {
       prepareBarcodeCtx(ctx);
-      ctx.fillStyle = "#ececec";
+      ctx.fillStyle = options.sensor ? "#fff" : "#ececec";
       ctx.fillRect(pxSnap(x), pxSnap(y), pxSnap(barW), pxSnap(drawH));
     } else if (voices.length === 0) {
       prepareBarcodeCtx(ctx);
@@ -1530,13 +1078,13 @@
       prepareBarcodeCtx(ctx);
       const v = voices[0];
       if (v && v.period > 0) {
-        const stripeNum = clamp(Math.floor(barW / v.period) + 2, 3, 200);
+        const stripeNum = clamp(Math.floor(barW / v.period) + 2, 3, 4096);
         drawScoreRectStripesV(ctx, x, y, barW, drawH, v.period, 0.5, stripeNum, SCORE_STRIPE_PERIOD_MIN, false);
       }
     }
     if (!options.forExport) {
       if (highlight === "pin") {
-        ctx.strokeStyle = "#06c";
+        ctx.strokeStyle = "#d62e21";
         ctx.lineWidth = 3;
         ctx.strokeRect(x + 0.5, y + 0.5, barW - 1, drawH - 1);
       } else if (highlight === "hover") {
@@ -1560,7 +1108,7 @@
     }
   }
 
-  function drawScoreSheet(ctx, w, h, rows, scrollY, hoverIdx, pinIdx, pinVoiceIdx) {
+  function drawScoreSheet(ctx, w, h, rows, scrollY, hoverIdx, pinIdx, pinVoiceIdx, clean=false) {
     const L = getScoreLayout(w, h);
     const maxScroll = scoreMaxScroll(L, rows, h);
     scrollY = clamp(scrollY, 0, maxScroll);
@@ -1581,13 +1129,16 @@
       else if (i === hoverIdx) hl = "hover";
       const rowOpts =
         hl === "pin" ? { pinVoiceIndex: pinVoiceIdx != null ? pinVoiceIdx : 0 } : {};
-      drawScoreRow(ctx, L.padX, y, L.stripW, L.rowH, row, hl, rowOpts);
+      drawScoreRow(ctx, L.padX, y, L.stripW, L.rowH, row, hl, clean ? {forExport:true,withLabels:false,sensor:true} : rowOpts);
     }
     ctx.restore();
+    if(clean)return scrollY;
     if (rows.length === 0) {
       ctx.fillStyle = "#999";
-      ctx.font = "15px sans-serif";
-      ctx.fillText(t("canvas.emptyScore"), w * 0.36, h * 0.45);
+      ctx.font = "25px sans-serif";
+      ctx.textAlign="center";
+      ctx.fillText(t("canvas.emptyScore"), w/2, h*.45);
+      ctx.textAlign="left";
     }
     if (rows.length > 0) {
       ctx.fillStyle = "#888";
@@ -1595,7 +1146,7 @@
       if (scrollY > 2) ctx.fillText(t("canvas.scrollUp"), 8, 14);
       if (scrollY < maxScroll - 2) ctx.fillText(t("canvas.scrollDown"), w - 88, h - 8);
       if (pin >= 0) {
-        ctx.fillStyle = "#06c";
+        ctx.fillStyle = "#d62e21";
         ctx.fillText(t("canvas.pinnedRow", { n: pin + 1 }), w - 130, 14);
       }
     }
@@ -1788,7 +1339,9 @@
     num.step = String(step);
     num.value = rangeEl.value;
     num.title = typeof BarcoderI18n !== "undefined" ? BarcoderI18n.t("ui.preciseValue") : "";
-    num.setAttribute("aria-label", "精确数值");
+    num.setAttribute("data-i18n-title", "ui.preciseValue");
+    num.setAttribute("aria-label", num.title);
+    num.autocomplete = "off";
 
     const row = document.createElement("div");
     row.className = "range-row";
@@ -1797,7 +1350,8 @@
     row.appendChild(num);
 
     const apply = (raw) => {
-      const v = snapRangeValue(parseFloat(raw), min, max, step);
+      const n = parseFloat(raw);
+      const v = snapRangeValue(Number.isFinite(n) ? n : Number(rangeEl.value), min, max, step);
       rangeEl.value = String(v);
       num.value = String(v);
       const disp = options.formatDisplay
@@ -1837,10 +1391,9 @@
     constructor(canvas, player) {
       this.canvas = canvas;
       this.ctx = canvas.getContext("2d");
-      this._canvasScale = 1;
       canvas.width = CANVAS_WIDTH;
       canvas.height = CANVAS_HEIGHT;
-      this._onCanvasResize = () => this._syncCanvasResolution();
+      this._onCanvasResize = () => { this.visualKey = ""; };
       window.addEventListener("resize", this._onCanvasResize);
       this.player = player;
       this.mirrorFreq = 22;
@@ -1851,37 +1404,39 @@
       this.barcodeWindow = true;
       this.autoVolume = true;
       this.globalDensity = 1;
-      this.barDensities = [0.5, 1, 2, 4, 8, 12, 16, 24];
-      this.barcodeType = "vertical";
+      this.barDensities = [1,1.5,2,3,5,8,12,18];
+      this.barcodeType = "wave";
+      this.pointSpot=1;
+      this.angle=30;
+      this.turn=0;
+      this.scoreRevision=0;
+      this.history=["[]"];
+      this.revision=0;
+      this.imageVersion=0;
+      this.imageTicket=0;
       this.defaultScanAxis = "horizontal";
-      this.scanLockMode = "follow";
+      this.scanLockMode = "horizontal";
       this.customImage = null;
       this.mouseX = CANVAS_WIDTH / 2;
-      this.mouseY = CANVAS_HEIGHT / 2;
+      this.mouseY = 305;
       this.prevMouseX = CANVAS_WIDTH / 2;
       this.prevMouseY = CANVAS_HEIGHT / 2;
       this.smoothVX = 0;
       this.smoothVY = 0;
       this.mouseDown = false;
-      this.smoothing = 0.05;
+
       this.running = false;
       this.audioOn = true;
-      this.frameAccum = 0;
-      this.moveAccum = 0;
-      this.lastPathSamples = 2;
-      this.lastScanMouseX = null;
-      this.lastScanMouseY = null;
+
+
       this.lastProfile = new Float32Array(0);
       this.scoreNotes = [];
       this.scoreScrollY = 0;
       this.scoreLocked = null;
       this.imageScrollY = 0;
-      this.audioBarcodeBuffer = null;
-      this.audioBarcodeMono = null;
-      this.audioBarcodeCps = AUDIO_BARCODE_DEFAULT_CPS;
-      this.audioBarcodeColW = AUDIO_BARCODE_DEFAULT_COL_W;
-      this.audioBarcodeCanvas = null;
-      this.audioBarcodeName = "";
+      this.pointerId = null;
+      this.needle = null;
+      this.track = new BarcoderTrack(player, () => this._releasePointer(true), attachRangeNumberEditor);
       this.midiAccess = null;
       this.midiEnabled = false;
       this.midiInputId = "";
@@ -1892,65 +1447,60 @@
       this.scoreEditVoiceIndex = 0;
       this.scorePinIndex = -1;
       this.scorePinVoiceIndex = 0;
-      this._scoreEditUiKey = "";
+
       this._scoreEditTextKey = "";
       this._scorePanelKey = "";
-      this._scanRowHit = null;
-      this._lastBarcodePreset = "vertical";
+      this._lastBarcodePreset = "wave";
       this._bulkInputEditing = false;
       this._bindControls();
       this._bindAudioBarcodeControls();
       this._bindScoreControls();
       this._buildDensitySliders();
       this._bindCanvas();
+      this._studio();
       this._updateModePanels();
       this._updateScanLockUi();
     }
 
     _syncCanvasResolution() {
       const { w, h } = this._logicalCanvasSize();
-      this._canvasScale = syncCanvasResolution(this.canvas, this.ctx, w, h);
+      syncCanvasResolution(this.canvas, this.ctx, w, h);
     }
 
     _logicalCanvasSize() {
-      if (
-        this.barcodeType === "audio" &&
-        this.customImage &&
-        this.customImage.complete &&
-        this.customImage.width > 0
-      ) {
-        const plan = getAudioBarcodeViewPlan(this.customImage);
-        return { w: plan.logicalW, h: plan.logicalH };
-      }
-      return { w: CANVAS_WIDTH, h: CANVAS_HEIGHT };
+      return { w: CANVAS_WIDTH, h: this.barcodeType === "audio" ? AUDIO_BARCODE_VIEW_HEIGHT : ["image","score"].includes(this.barcodeType) ? CANVAS_HEIGHT : 610 };
     }
 
     _bindControls() {
-      const mirrorUnit = document.getElementById("bass-mirror-unit");
+      attachRangeNumberEditor(document.getElementById("point-spot"),{onChange:v=>this.pointSpot=v});
+      attachRangeNumberEditor(document.getElementById("beam-angle"),{onChange:v=>this.angle=v});
+      attachRangeNumberEditor(document.getElementById("beam-turn"),{onChange:v=>this.turn=v/100});
       attachRangeNumberEditor(document.getElementById("bass-mirror-freq"), {
         valId: "bass-mirror-val",
         formatDisplay: (v) => (v <= 0 ? t("scan.manual") : String(v)),
         onChange: (v) => {
+          if(!v && !this.settingBeam && this.barcodeType!=='audio')return this._usePoint(true);
           this.mirrorFreq = v;
-          this.frameAccum = 0;
-          this.moveAccum = 0;
-          if (mirrorUnit) mirrorUnit.textContent = v <= 0 ? "" : "Hz";
+
+
         },
       });
       attachRangeNumberEditor(document.getElementById("bass-scan-width"), {
         valId: "bass-scan-width-val",
         onChange: (v) => {
+          if(!v && !this.settingBeam && this.barcodeType!=="audio")return this._usePoint(true);
           this.scanWidth = v;
-          this.frameAccum = 0;
-          this.moveAccum = 0;
+          this._syncPointButton();
+
+
         },
       });
       attachRangeNumberEditor(document.getElementById("bass-laser-width"), {
         valId: "bass-laser-width-val",
         onChange: (v) => {
           this.laserWidth = v;
-          this.frameAccum = 0;
-          this.moveAccum = 0;
+
+
         },
       });
       attachRangeNumberEditor(document.getElementById("bass-lerp"), {
@@ -1975,7 +1525,7 @@
         r.addEventListener("change", () => {
           if (!r.checked) return;
           if (r.value === "score") this._setBarcodeType("score");
-          else this._setBarcodeType(this._lastBarcodePreset || "vertical");
+          else this._setBarcodeType(this._lastBarcodePreset || "wave");
         });
       });
       document.querySelectorAll('input[name="bass-barcode-type"]').forEach((r) => {
@@ -2004,56 +1554,192 @@
         imgFile.addEventListener("change", (e) => {
           const file = e.target.files && e.target.files[0];
           if (!file) return;
+          const ticket=++this.imageTicket;
           const url = URL.createObjectURL(file);
           const img = new Image();
           img.onload = () => {
+            URL.revokeObjectURL(url);
+            if(ticket!==this.imageTicket)return;
+            this.imageReader=null;
+            this.imageVersion++;
             this.customImage = img;
+            this.imageName = file.name;
             this.imageScrollY = 0;
-            this._setBarcodeType("image");
+            if(this.barcodeType==="image")this._setBarcodeType("image");
             const nameEl = document.getElementById("bass-image-name");
             if (nameEl) nameEl.textContent = t("bar.loaded", { name: file.name });
             this._updateStageLabel();
           };
-          img.onerror = () => alert(t("bar.loadFail"));
+          img.onerror = () => {URL.revokeObjectURL(url);if(ticket===this.imageTicket)alert(t("bar.loadFail"));};
           img.src = url;
         });
       }
 
       document.getElementById("bass-audio-on").addEventListener("change", (e) => {
         this.audioOn = e.target.checked;
+        this._soundLabel();
         this._applyAudioGate();
-        if (!this.audioOn) this.player.stop();
+        if (!this.audioOn) {
+          this._releasePointer(true);
+          this.track.stop();
+          this.player.stop();
+        }
       });
+    }
+
+    _syncPointButton() {
+      const point=this.scanWidth===0;
+      const panel=document.getElementById("panel-bass");
+      panel.classList.toggle("point",point);
+      document.getElementById("bass-point").setAttribute("aria-pressed",String(point));
+      document.getElementById("line-mode").setAttribute("aria-pressed",String(!point));
+      this._updateStageLabel();
+    }
+
+    _usePoint(point) {
+      if(this.barcodeType==="score"||this.barcodeType==="audio")return;
+      if(point===(this.scanWidth===0))return;
+      this._releasePointer(true);
+      if(point)this.beforePoint=[this.mirrorFreq||22,this.scanWidth||200];
+      const [freq,width]=point?[0,0]:(this.beforePoint||[22,200]);
+      this.settingBeam=true;
+      setRangeControlValue("bass-scan-width",width);
+      setRangeControlValue("bass-mirror-freq",freq);
+      this.settingBeam=false;
+      this.cycleKey="";
+      this.lastProfile=null;
+      this._updatePitchDisplay(0);
+      this._syncPointButton();
+    }
+
+    _soundLabel() {
+      document.getElementById("sound-label").textContent=t(this.audioOn?"ui.on":"ui.off");
+      document.querySelector(".audio-button").classList.toggle("muted-audio",!this.audioOn);
+      document.getElementById("lang-code").textContent=BarcoderI18n.locale.split("-")[0].toUpperCase();
+    }
+
+    _studio() {
+      const byId=id=>document.getElementById(id);
+      byId("line-mode").onclick=()=>this._usePoint(false);
+      byId("bass-point").onclick=()=>this._usePoint(true);
+      byId("master-volume").oninput=e=>{
+        this.player.setVolume(Number(e.target.value)/100);
+        byId("volume-val").textContent=e.target.value+"%";
+      };
+      byId("manual-open").onclick=()=>byId("manual").showModal();
+      byId("manual-close").onclick=()=>byId("manual").close();
+      const locale=document.querySelector(".locale");
+      document.addEventListener("click",e=>{if(!locale.contains(e.target)||e.target.closest(".lang-btn"))locale.open=false;});
+      byId("focus-view").onclick=()=>{
+        const focus=document.body.classList.toggle("focus");
+        byId("focus-view").setAttribute("aria-pressed",String(focus));
+        this._onCanvasResize();
+        window.scrollTo({top:0});
+      };
+      byId("restore").onclick=()=>{
+        this._releasePointer(true);
+        this._usePoint(false);
+        for(const [id,v] of Object.entries({"bass-mirror-freq":22,"bass-scan-width":200,
+          "bass-lerp":.5,"bass-laser-width":2,"beam-turn":0,"beam-angle":30,"point-spot":1,"bass-global-density":1}))
+          setRangeControlValue(id,v);
+        for(const id of ["bass-mirror-swing","bass-auto-volume","bass-barcode-window"])
+          if(!byId(id).checked)byId(id).click();
+        this._setAxis(this.barcodeType==="box-radial"?"vertical":"horizontal");
+        document.querySelector('[name="bass-default-scan"][value="horizontal"]').checked=true;
+        this.defaultScanAxis="horizontal";
+        this.barDensities=[1,1.5,2,3,5,8,12,18];
+        this._buildDensitySliders();
+        this._syncPointButton();
+      };
+      byId("score-pin").onclick=()=>this._toggleScoreRowPin();
+      byId("score-up").onclick=()=>this._scrollScore(-1);
+      byId("score-down").onclick=()=>this._scrollScore(1);
+      byId("score-back").onclick=()=>this._restoreScore(-1);
+      byId("score-forward").onclick=()=>this._restoreScore(1);
+      window.addEventListener("keydown",e=>{
+        if(e.key==="Escape") {
+          this._releasePointer(true);
+          this.track.stop();
+          if(document.body.classList.contains("focus"))byId("focus-view").click();
+          locale.open=false;
+        }
+        if(byId("manual").open)return;
+        if(this.barcodeType==="score" && document.activeElement?.type!=="number" && document.activeElement?.tagName!=="TEXTAREA" && (e.ctrlKey||e.metaKey) && e.key.toLowerCase()==="z"){
+          e.preventDefault();
+          this._restoreScore(e.shiftKey?1:-1);
+        }
+        if(e.code==="Space" && document.activeElement===this.canvas) {
+          e.preventDefault();
+          if(e.repeat)return;
+          window.__barcoderUnlock().catch(()=>{});
+          if(this.barcodeType==="audio") {
+            if(this.track.source)this.track.stop();else this.track.play(false);
+          } else if(this._scanSettings().scanWidth>0 && this.pointerId==null) {
+            this.keyboard=true;
+            this.mouseDown=true;
+          }
+        }
+      });
+      window.addEventListener("keyup",e=>{if(e.code==="Space" && this.keyboard)this._releasePointer();});
+      this._soundLabel();
+    }
+
+    _syncHistoryControls() {
+      const set = (id, disabled) => document.getElementById(id).disabled = disabled;
+      set("score-back", this.revision < 1);
+      set("score-forward", this.revision >= this.history.length - 1);
+      for (const id of ["score-undo-note","score-clear","score-export","score-pin"]) {
+        set(id, !this.scoreNotes.length);
+      }
+      document.getElementById("score-pin").setAttribute("aria-pressed", String(this.scorePinIndex >= 0));
+      set("score-up", this.scoreScrollY <= 0);
+      set("score-down", this.scoreScrollY >= scoreMaxScroll(getScoreLayout(CANVAS_WIDTH, CANVAS_HEIGHT),this.scoreNotes,CANVAS_HEIGHT));
+    }
+
+    _recordScore() {
+      if(this.restoring || this.barcodeType!=="score")return;
+      const data=JSON.stringify(this.scoreNotes);
+      if(this.history[this.revision]===data)return;
+      this.history.length=this.revision+1;
+      this.history.push(data);
+      if(this.history.length>32)this.history.shift();
+      this.revision=this.history.length-1;
+      this.scoreRevision++;
+      document.getElementById("score-bulk-status").textContent="";
+    }
+
+    _restoreScore(delta) {
+      if(!this.history[this.revision+delta])return;
+      this.restoring=true;
+      document.getElementById("score-bulk-status").textContent="";
+      this.scoreNotes=JSON.parse(this.history[this.revision+=delta]);
+      this.scoreEditIndex=-1;
+      this._clearScoreRowPin();
+      this._recalcAllScorePeriods();
+      this.scoreRevision++;
+      this._clampScoreScroll();
+      this._aimAtScoreRow(this.scoreNotes.length-1);
+      this.bulkDirty=false;
+      this._syncScoreEditUi();
+      this._updateScoreSummary();
+      this.history[this.revision]=JSON.stringify(this.scoreNotes);
+      this.restoring=false;
     }
 
     _bindAudioBarcodeControls() {
       const fileEl = document.getElementById("bass-audio-file");
-      if (fileEl) {
-        fileEl.addEventListener("change", (e) => {
-          const file = e.target.files && e.target.files[0];
-          if (!file) return;
-          this.audioBarcodeName = file.name;
-          this._loadAudioForBarcode(file);
+      fileEl.addEventListener("change", () => {
+        if (fileEl.files[0]) this._loadAudioForBarcode(fileEl.files[0]);
+      });
+      for (const key of ["speed", "spot"]) {
+        attachRangeNumberEditor(document.getElementById("bass-" + key), {
+          valId: "bass-" + key + "-val",
+          onChange: v => {
+            this.track[key] = v;
+            this.track.refresh(false);
+          },
         });
       }
-      attachRangeNumberEditor(document.getElementById("bass-audio-cps"), {
-        valId: "bass-audio-cps-val",
-        onChange: (v) => {
-          this.audioBarcodeCps = v;
-          if (this.audioBarcodeMono) this._renderAudioBarcode();
-        },
-      });
-      attachRangeNumberEditor(document.getElementById("bass-audio-colw"), {
-        valId: "bass-audio-colw-val",
-        onChange: (v) => {
-          this.audioBarcodeColW = v;
-          if (this.audioBarcodeMono) this._renderAudioBarcode();
-        },
-      });
-      const convertBtn = document.getElementById("bass-audio-convert");
-      if (convertBtn) convertBtn.addEventListener("click", () => this._renderAudioBarcode());
-      const exportBtn = document.getElementById("bass-audio-export");
-      if (exportBtn) exportBtn.addEventListener("click", () => this._exportAudioBarcode());
     }
 
     async _getDecodeContext() {
@@ -2068,103 +1754,35 @@
     }
 
     async _loadAudioForBarcode(file) {
-      const status = document.getElementById("bass-audio-status");
-      if (status) status.textContent = t("bar.audioDecoding");
+      const track = this.track;
+      const serial = ++track.serial;
+      track.stop();
+      track.status(t("bar.audioDecoding"));
       try {
+        if (file.type.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(file.name)) {
+          await track.importImage(file, serial);
+          return;
+        }
         const ctx = await this._getDecodeContext();
-        const arrayBuffer = await file.arrayBuffer();
-        let audioBuffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
-        if (audioBuffer.duration > AUDIO_BARCODE_MAX_SEC) {
-          audioBuffer = trimAudioBuffer(ctx, audioBuffer, AUDIO_BARCODE_MAX_SEC);
-        }
-        this.audioBarcodeBuffer = audioBuffer;
-        this.audioBarcodeMono = mixAudioBufferToMono(audioBuffer);
-        await this._renderAudioBarcode();
+        const buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+        if (serial !== track.serial) return;
+        const trimmed = trimAudioBuffer(ctx, buffer, AUDIO_BARCODE_MAX_SEC);
+        track.setAudio(mixAudioBufferToMono(trimmed), trimmed.sampleRate, file.name);
       } catch (err) {
-        console.error(err);
-        if (status) status.textContent = t("bar.audioFail", { msg: err.message || String(err) });
-        alert(t("bar.audioFail", { msg: err.message || String(err) }));
+        if (serial === track.serial) track.status(t("bar.audioFail", { msg: err.message || String(err) }));
       }
     }
 
-    async _renderAudioBarcode() {
-      if (!this.audioBarcodeBuffer || !this.audioBarcodeMono) {
-        alert(t("bar.audioPickFirst"));
-        return;
-      }
-      const status = document.getElementById("bass-audio-status");
-      const dur = this.audioBarcodeBuffer.duration;
-      const cps = this.audioBarcodeCps;
-      const colW = this.audioBarcodeColW;
-      const canvas = buildAudioWaveformBarcode(
-        this.audioBarcodeMono,
-        this.audioBarcodeBuffer.sampleRate,
-        dur,
-        cps,
-        colW,
-        CANVAS_HEIGHT,
-        { verticalScale: AUDIO_BARCODE_RENDER_SCALE, columnMul: 1 }
-      );
-      this.audioBarcodeCanvas = canvas;
-      const meta = canvas._audioBarcodeMeta || {};
-      try {
-        const img = await canvasToImage(canvas);
-        this.customImage = img;
-        this.imageScrollY = 0;
-        this._setBarcodeType("audio");
-        this._syncCanvasResolution();
-        this._applyAudioBarcodeScanPreset();
-        if (status) {
-          status.textContent = t("bar.audioReady", {
-            name: this.audioBarcodeName || "—",
-            sec: dur.toFixed(2),
-            cols: meta.cols || "—",
-            colW: meta.colW || colW,
-            px: canvas.width,
-            pxps: meta.pxPerSec || audioBarcodePxPerSec(cps, colW),
-          });
-        }
-        this._updateStageLabel();
-      } catch (err) {
-        console.error(err);
-        if (status) status.textContent = t("bar.audioFail", { msg: err.message || String(err) });
-      }
-    }
-
-    _exportAudioBarcode() {
-      if (!this.audioBarcodeBuffer || !this.audioBarcodeMono) {
-        alert(t("bar.audioExportEmpty"));
-        return;
-      }
-      const cps = this.audioBarcodeCps;
-      const colW = this.audioBarcodeColW;
-      const canvas = buildAudioWaveformBarcode(
-        this.audioBarcodeMono,
-        this.audioBarcodeBuffer.sampleRate,
-        this.audioBarcodeBuffer.duration,
-        cps,
-        colW,
-        CANVAS_HEIGHT,
-        {
-          verticalScale: AUDIO_BARCODE_RENDER_SCALE * BARCODE_EXPORT_SCALE,
-          columnMul: BARCODE_EXPORT_SCALE,
-        }
-      );
-      const base = (this.audioBarcodeName || "barcode").replace(/\.[^.]+$/, "");
-      downloadCanvasPng(canvas, base + "-waveform.png");
-    }
-
-    _applyAudioBarcodeScanPreset() {
-      this.mirrorFreq = 0;
-      this.scanWidth = 0;
-      this.scanLockMode = "horizontal";
-      setRangeControlValue("bass-mirror-freq", 0);
-      setRangeControlValue("bass-scan-width", 0);
-      const mfVal = document.getElementById("bass-mirror-val");
-      if (mfVal) mfVal.textContent = t("scan.manual");
-      const lockH = document.querySelector('input[name="bass-scan-lock"][value="horizontal"]');
-      if (lockH) lockH.checked = true;
-      this._updateScanLockUi();
+    _audioPreset(enter) {
+      const ids = ["bass-mirror-freq", "bass-scan-width"];
+      this.settingBeam=true;
+      if (enter) this.beforeTrack = [this.mirrorFreq, this.scanWidth];
+      ids.forEach((id, i) => {
+        const input = document.getElementById(id);
+        setRangeControlValue(id, enter ? 0 : this.beforeTrack[i]);
+        input.disabled = input._barcoderNum.disabled = enter;
+      });
+      this.settingBeam=false;
     }
 
     _bindScoreControls() {
@@ -2185,12 +1803,13 @@
       if (bulkGen) bulkGen.addEventListener("click", () => this._generateScoreFromBulk());
       const bulkInput = document.getElementById("score-bulk-input");
       if (bulkInput) {
+        bulkInput.addEventListener("input",()=>{this.bulkDirty=true;});
         bulkInput.addEventListener("focus", () => {
           this._bulkInputEditing = true;
         });
         bulkInput.addEventListener("blur", () => {
           this._bulkInputEditing = false;
-          this._syncBulkFromScore(true);
+          this._syncBulkFromScore();
         });
       }
       const editApply = document.getElementById("score-edit-apply");
@@ -2237,34 +1856,76 @@
       }
     }
 
+    _setAxis(axis) {
+      document.querySelector('[name="bass-scan-lock"][value="'+axis+'"]').checked=true;
+      this.scanLockMode=axis;
+      this._updateScanLockUi();
+    }
+
     _setBarcodeType(value) {
       const prev = this.barcodeType;
-      if (value !== "score" && value !== prev) this._lastBarcodePreset = value;
+      this._releasePointer(true);
+      this.track.stop();
+      if (prev === "audio" && value !== prev) this._audioPreset(false);
+      if (value !== "score" && value!=="audio" && value !== prev) this._lastBarcodePreset = value;
       if (value === "score") {
         if (prev !== "score") this._enterScoreMode();
       } else if (prev === "score") {
         this._leaveScoreMode();
       }
+      // At the fan's centre the rays are horizontal. Sweep across them.
+      if (prev==="box-radial" && value!==prev) this._setAxis(this.beforeFan || "horizontal");
+      if (value==="box-radial" && prev!==value) {
+        this.beforeFan=this.scanLockMode;
+        this._setAxis("vertical");
+      }
       this.barcodeType = value;
+      this.mouseX=this.prevMouseX=CANVAS_WIDTH/2;
+      const {w,h}=this._logicalCanvasSize();
+      this.mouseY=h/2;
+      if(value==="vertical") {
+        const l=getVerticalBarsLayout(w,h);
+        this.mouseY=l.startY+4*(l.barH+l.gap)+l.barH/2;
+      }
+      if(value==="score" && this.scoreNotes.length) this._aimAtScoreRow(0);
+      this.prevMouseY=this.mouseY;
+      this.smoothVX=this.smoothVY=0;
+      this._updatePitchDisplay(0);
+      this.surface=null;
+      this.lastProfile=null;
+      this.visualKey=this.cycleKey="";
+      this.playKey=null;
+      if(value!=="image")this.imageReader=null;
+      if(value==="score") {
+        const pattern = document.querySelector('input[name="bass-barcode-type"]:checked');
+        if (pattern) pattern.checked=false;
+      }
+      this._syncPointButton();
       if (value !== "score") {
         const radio = document.querySelector('input[name="bass-barcode-type"][value="' + value + '"]');
         if (radio) radio.checked = true;
       }
-      this._scoreEditUiKey = "";
+
       this.scoreEditIndex = -1;
       this._clearScoreRowPin();
       this._scorePanelKey = "";
       this._scoreEditTextKey = "";
       this._updateModePanels();
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        this.canvas.animate([{opacity:.55},{opacity:1}], {duration:180,easing:"ease-out"});
+      }
       this._syncScoreEditUi();
-      if (value === "audio") this._applyAudioBarcodeScanPreset();
+      if (value === "audio" && prev !== value) this._audioPreset(true);
+      if (value === "audio") this.track.summary();
+      document.getElementById("bass-point").disabled = value === "audio" || value === "score";
     }
 
     _enterScoreMode() {
-      const mf = this.mirrorFreq > 0 ? this.mirrorFreq : 22;
+      const mf=this.mirrorFreq || this.beforePoint?.[0] || 22;
       this.scoreLocked = {
         mirrorFreq: mf,
-        scanWidth: this.scanWidth,
+        scanWidth: this.scanWidth || this.beforePoint?.[1] || 200,
+        turn:0,
         laserWidth: this.laserWidth,
         lerpRatio: this.lerpRatio,
         mirrorSwing: this.mirrorSwing,
@@ -2272,6 +1933,8 @@
         autoVolume: this.autoVolume,
       };
       this._recalcAllScorePeriods();
+      // Recalibrating the same notes on entry is not an edit.
+      this.history[this.revision]=JSON.stringify(this.scoreNotes);
       this._setControlsLocked(true);
       this._updateScoreSummary();
       this._updateStageLabel();
@@ -2306,6 +1969,7 @@
     }
 
     _updateScanLockUi() {
+      document.getElementById("angle-wrap").classList.toggle("hidden",this.scanLockMode!=="angle");
       const idleOn = this.scanLockMode === "follow";
       const note = document.getElementById("bass-idle-scan-note");
       const wrap = document.getElementById("bass-idle-scan-wrap");
@@ -2337,7 +2001,6 @@
       const w = CANVAS_WIDTH;
       const h = CANVAS_HEIGHT;
       const L = getScoreLayout(w, h);
-      const maxScroll = scoreMaxScroll(L, this.scoreNotes, h);
       let firstRow = -1;
       let lastRow = -1;
       for (let i = 0; i < this.scoreNotes.length; i++) {
@@ -2366,9 +2029,13 @@
     _renderBulkSyncPanel() {
       const el = document.getElementById("score-bulk-sync");
       if (!el) return;
-      el.replaceChildren();
       const pin = this.scorePinIndex;
       const pinVi = this.scorePinVoiceIndex;
+      const key = [this.scoreRevision, this.scoreNotes.length, pin, pinVi].join("/");
+      if (key===this.bulkPreviewKey) return;
+      this.bulkPreviewKey=key;
+      const scroll = el.scrollTop;
+      el.replaceChildren();
       if (this.scoreNotes.length === 0) {
         el.textContent = "—";
         el.classList.add("score-bulk-sync--empty");
@@ -2382,8 +2049,13 @@
         const rowPinned = i === pin;
         for (let p = 0; p < parts.length; p++) {
           const part = parts[p];
-          const span = document.createElement("span");
+          const span = document.createElement(part.sep ? "span" : "button");
           span.className = "score-bulk-token";
+          if (!part.sep) {
+            span.type = "button";
+            span.setAttribute("aria-pressed",String(rowPinned && part.voiceIndex===pinVi));
+            span.onclick = () => this._selectBulkVoice(i,part.voiceIndex);
+          }
           if (
             rowPinned &&
             !part.sep &&
@@ -2395,12 +2067,38 @@
           el.appendChild(span);
         }
       }
+      el.scrollTop=scroll;
+    }
+
+    _selectBulkVoice(index, voice) {
+      if (this.scorePinIndex===index && this.scorePinVoiceIndex===voice) {
+        this._toggleScoreRowPin();
+        return;
+      }
+      const layout=getScoreLayout(CANVAS_WIDTH,CANVAS_HEIGHT);
+      const y=scoreRowYTop(layout,this.scoreNotes,index);
+      if (y<this.scoreScrollY || y+layout.rowH>this.scoreScrollY+CANVAS_HEIGHT) {
+        this.scoreScrollY=y-CANVAS_HEIGHT/2;
+        this._clampScoreScroll();
+      }
+      this._aimAtScoreRow(index);
+      const row=this.scoreNotes[index];
+      if (!row.rest && getRowVoices(row).length>1) {
+        const segments=getRowVoices(row).length*chordWeaveCount(row);
+        this.mouseX=this.prevMouseX=layout.padX+(voice+.5)*layout.stripW/segments;
+      }
+      this.scorePinIndex=this.scoreEditIndex=index;
+      this.scorePinVoiceIndex=this.scoreEditVoiceIndex=voice;
+      this._updateScoreSummary();
+      this._syncScoreEditUi();
     }
 
     _syncBulkFromScore(forceText) {
       const input = document.getElementById("score-bulk-input");
       const editing = this._bulkInputEditing && document.activeElement === input;
-      if (input && (forceText || !editing)) {
+      this._recordScore();
+      this._syncHistoryControls();
+      if (input && (forceText || (!editing && !this.bulkDirty))) {
         input.value = scoreRowsToBulkText(this.scoreNotes);
       }
       this._renderBulkSyncPanel();
@@ -2409,8 +2107,8 @@
     _updatePitchDisplay(pitch) {
       const fd = document.getElementById("bass-freq-display");
       const nd = document.getElementById("bass-note-display");
-      if (fd) fd.textContent = pitch > 20 ? pitch.toFixed(0) : "—";
-      if (nd) nd.textContent = pitch > 20 ? hzToNoteName(pitch) : "Hz";
+      if (fd) fd.textContent = pitch > 0 ? pitch.toFixed(0) : "—";
+      if (nd) nd.textContent = pitch > 20 ? hzToNoteName(pitch) : "—";
     }
 
     _scoreHoverPitch(w, h) {
@@ -2530,6 +2228,7 @@
       const h = CANVAS_HEIGHT;
       const L = getScoreLayout(w, h);
       this.scoreScrollY = scoreScrollForRowCount(L, this.scoreNotes, h);
+      this._aimAtScoreRow(this.scoreNotes.length-1);
       this._updateScoreSummary();
     }
 
@@ -2568,6 +2267,7 @@
     _clearScoreRowPin() {
       this.scorePinIndex = -1;
       this.scorePinVoiceIndex = 0;
+      this._syncHistoryControls();
       this._renderBulkSyncPanel();
     }
 
@@ -2575,18 +2275,20 @@
       if (this.barcodeType !== "score") return;
       if (this.scorePinIndex >= 0) {
         this._clearScoreRowPin();
-        this._scoreEditUiKey = "";
+
         this._scorePanelKey = "";
         this._syncScoreEditUi();
         return;
       }
-      const hit = this._scoreRowUnderMouse();
+      const hit = this._scoreRowUnderMouse() || (this.scoreEditIndex >= 0 ?
+        {globalIndex:this.scoreEditIndex, voiceIndex:this.scoreEditVoiceIndex} : null);
       if (!hit) return;
       this.scorePinIndex = hit.globalIndex;
       this.scorePinVoiceIndex = hit.voiceIndex;
+      this._syncHistoryControls();
       this.scoreEditIndex = hit.globalIndex;
       this.scoreEditVoiceIndex = hit.voiceIndex;
-      this._scoreEditUiKey = "";
+
       this._scorePanelKey = "";
       this._syncScoreEditUi(hit);
       this._renderBulkSyncPanel();
@@ -2664,7 +2366,9 @@
       if (voices.length <= 1) return;
       const weaveEl = document.getElementById("score-chord-weave");
       if (!weaveEl) return;
-      row.chordWeave = parseInt(weaveEl.value, 10) || 1;
+      const weave = parseInt(weaveEl.value, 10) || 1;
+      if (weave === chordWeaveCount(row)) return;
+      row.chordWeave = weave;
       row.label = scoreRowDisplayLabel(row);
       this._scoreEditTextKey = "";
       this._syncScoreEditUi();
@@ -2712,6 +2416,8 @@
       row.label = scoreRowDisplayLabel(row);
       this._scorePanelKey = "";
       this._scoreEditTextKey = "";
+      this._clampScoreScroll();
+      this._updateScoreSummary();
       this._syncScoreEditUi();
       this._renderBulkSyncPanel();
     }
@@ -2806,7 +2512,7 @@
         this._scorePanelKey = panelKey;
         this._updateScoreEditPanels(row);
       }
-      if (idx < 0) {
+      if (idx < 0 || !row) {
         targetEl.textContent = t("edit.aimPin");
         if (voiceEl) voiceEl.textContent = "";
         this._syncBulkFromScore();
@@ -2981,6 +2687,7 @@
       const h = CANVAS_HEIGHT;
       const L = getScoreLayout(w, h);
       this.scoreScrollY = scoreScrollForRowCount(L, this.scoreNotes, h);
+      this._aimAtScoreRow(this.scoreNotes.length-1);
       this._updateScoreSummary();
 
       const sel = document.getElementById("score-pitch");
@@ -3010,9 +2717,7 @@
     }
 
     _undoScoreNote() {
-      this.scoreNotes.pop();
-      this._clampScoreScroll();
-      this._updateScoreSummary();
+      this._deleteScoreRowAt(this.scoreNotes.length-1);
     }
 
     _deleteScoreRowAt(index) {
@@ -3024,8 +2729,16 @@
       if (this.scoreEditIndex < 0) this.scoreEditIndex = -1;
       this._clampScoreScroll();
       this._updateScoreSummary();
-      this._scoreEditUiKey = "";
+
       this._syncScoreEditUi();
+    }
+
+    _aimAtScoreRow(index) {
+      if (this.mouseDown || !this.scoreNotes[index]) return;
+      const layout=getScoreLayout(CANVAS_WIDTH,CANVAS_HEIGHT);
+      const y=scoreRowYTop(layout,this.scoreNotes,index)-this.scoreScrollY;
+      this.mouseY=this.prevMouseY=clamp(y+layout.rowH/2,layout.topPad+layout.rowH/2,CANVAS_HEIGHT-layout.rowH/2);
+      this.mouseX=this.prevMouseX=CANVAS_WIDTH/2;
     }
 
     _scoreRowUnderMouse() {
@@ -3045,13 +2758,21 @@
     _clearScore() {
       if (this.scoreNotes.length && !confirm(t("alert.clearConfirm"))) return;
       this.scoreNotes = [];
-      this.scoreScrollY = 0;
+      document.getElementById("score-bulk-status").textContent="";
+      this.scoreScrollY=0;
+      this._clearScoreRowPin();
+      this.scoreEditIndex=-1;
+      this.bulkDirty=false;
       this._updateScoreSummary();
+      this._syncScoreEditUi();
     }
 
     _loadHappyBirthday() {
       if (!this.scoreLocked) this._enterScoreMode();
       const lk = this.scoreLocked;
+      this.bulkDirty=false;
+      this.scoreEditIndex=-1;
+      this._clearScoreRowPin();
       this.scoreNotes = HAPPY_BIRTHDAY_SCORE.map(([n, o]) => {
         const voice = buildScoreVoice(n, o, lk);
         const row = {
@@ -3067,11 +2788,8 @@
         return row;
       });
       this.scoreScrollY = 0;
+      this._aimAtScoreRow(0);
       this._updateScoreSummary();
-      const bulkInput = document.getElementById("score-bulk-input");
-      if (bulkInput) {
-        bulkInput.value = HAPPY_BIRTHDAY_SCORE.map(([n, o]) => n + o).join(" ");
-      }
     }
 
     _generateScoreFromBulk() {
@@ -3101,10 +2819,13 @@
       if (!append && this.scoreNotes.length && !confirm(t("score.bulkReplaceConfirm"))) return;
       if (!this.scoreLocked) this._enterScoreMode();
       const lk = this.scoreLocked;
+      this.bulkDirty=false;
       const newRows = entries.map((e) => buildScoreRowFromBulkEntry(e, lk));
       if (append) {
         this.scoreNotes.push(...newRows);
       } else {
+        this.scoreEditIndex=-1;
+        this._clearScoreRowPin();
         this.scoreNotes = newRows;
         this.scoreScrollY = 0;
       }
@@ -3112,6 +2833,7 @@
       const h = CANVAS_HEIGHT;
       const L = getScoreLayout(w, h);
       this.scoreScrollY = scoreScrollForRowCount(L, this.scoreNotes, h);
+      this._aimAtScoreRow(this.scoreNotes.length-1);
       this._updateScoreSummary();
       if (status) status.textContent = t("score.bulkOk", { n: newRows.length });
     }
@@ -3133,6 +2855,11 @@
       exportScoreSheetPng(this.scoreNotes, withLabels ? "barcoder-score-labeled.png" : "barcoder-score.png", options);
     }
 
+    _heading(){
+      document.getElementById("instrument-title").textContent=t(this.barcodeType==="audio"?"bar.audio":this.barcodeType==="score"?"score.legend":"ui.settings");
+      this._soundLabel();
+    }
+
     _updateStageLabel() {
       const el = document.querySelector(".scan-line-label");
       if (!el) return;
@@ -3140,12 +2867,12 @@
         el.textContent = t("hint.scanScore");
       } else if (this.barcodeType === "audio") {
         el.textContent = t("hint.scanAudio", {
-          pxps: audioBarcodePxPerSec(this.audioBarcodeCps, this.audioBarcodeColW),
+          sec: this.track.gray ? (this.track.gray.length / this.track.rate).toFixed(2) : "—",
         });
       } else if (this.barcodeType === "image" && this._imageStripMetrics().scrollable) {
         el.textContent = t("hint.scanImage");
       } else {
-        el.textContent = t("hint.scanDefault");
+        el.textContent=t(this.scanWidth?"ui.scanHint":"ui.scratch");
       }
     }
 
@@ -3164,7 +2891,14 @@
       if (panel) panel.classList.toggle("panel--score-mode", score);
       const playBarcode = document.querySelector('input[name="bass-play-mode"][value="barcode"]');
       const playScore = document.querySelector('input[name="bass-play-mode"][value="score"]');
-      if (playBarcode) playBarcode.checked = !score;
+      if(playBarcode)playBarcode.checked=!score&&!audio;
+      document.getElementById("wave-hint").classList.toggle("hidden",this.barcodeType!=="wave");
+      panel.dataset.mode=this.barcodeType;
+      if (score || audio) {
+        document.body.classList.remove("focus");
+        document.getElementById("focus-view").setAttribute("aria-pressed","false");
+      }
+      this._heading();
       if (playScore) playScore.checked = score;
       const barcodePanel = document.getElementById("bass-barcode-panel");
       if (barcodePanel) barcodePanel.classList.toggle("hidden", score);
@@ -3181,10 +2915,11 @@
       if (scoreHint) scoreHint.classList.toggle("hidden", !score);
       const uploadWrap = document.getElementById("bass-image-upload-wrap");
       if (uploadWrap) uploadWrap.classList.toggle("hidden", !img);
+      document.getElementById("bass-image-name").classList.toggle("hidden", !img);
       const audioWrap = document.getElementById("bass-audio-barcode-wrap");
       if (audioWrap) audioWrap.classList.toggle("hidden", !audio);
-      const stageWrap = this.canvas && this.canvas.parentElement;
-      if (stageWrap) stageWrap.classList.toggle("stage-wrap--audio-hscroll", audio);
+      document.getElementById("track-controls").classList.toggle("hidden", !audio);
+      panel.classList.toggle("panel--audio", audio);
       const densityWrap = document.getElementById("bass-density-wrap");
       if (densityWrap) densityWrap.classList.toggle("hidden", img || audio);
       const scorePanel = document.getElementById("bass-score-panel");
@@ -3195,10 +2930,7 @@
 
     _localPeriodAtMouse(w, h) {
       if (this.barcodeType === "score") {
-        const hit =
-          this.mouseDown && this._scanRowHit
-            ? this._scanRowHit
-            : hitTestScoreRow(this.mouseX, this.mouseY, w, h, this.scoreNotes, this.scoreScrollY);
+        const hit = hitTestScoreRow(this.mouseX, this.mouseY, w, h, this.scoreNotes, this.scoreScrollY);
         if (!hit || hit.row.rest) return 0;
         const L = getScoreLayout(w, h);
         const localX = this.mouseX - L.padX;
@@ -3211,53 +2943,12 @@
         const idx = hitTestVerticalBar(w, h, this.mouseX, this.mouseY);
         if (idx < 0) return 0;
         const d = this.barDensities[idx] * this.globalDensity;
-        return clamp(100 / d, 5, 100);
-      }
-      if (this.barcodeType === "box") return periodAtBoxX(this.mouseX, w, h, this.globalDensity);
-      if (this.barcodeType === "box-radial") {
-        return periodAtBoxRadial(this.mouseX, this.mouseY, w, h, this.globalDensity);
+        return periodPxForDraw(clamp(100 / d, BARCODE_MIN_PERIOD_PX, 100));
       }
       return 0;
     }
 
-    _scanSpan() {
-      if (this.scanWidth > 0) return this.scanWidth;
-      return Math.max(2, this.lastPathSamples);
-    }
-
-    /** 单点激光：沿自上次扫描以来的移动轨迹采样（光点拖曳成线） */
-    _sampleScanRaw(w, h, mx, my, p1, p2) {
-      if (this._scanSettings().scanWidth > 0) {
-        return sampleLineBrightness(this.ctx, w, h, p1, p2);
-      }
-      const x0 = this.lastScanMouseX != null ? this.lastScanMouseX : mx;
-      const y0 = this.lastScanMouseY != null ? this.lastScanMouseY : my;
-      let raw = sampleLineBrightness(this.ctx, w, h, { x: x0, y: y0 }, { x: mx, y: my });
-      if (raw.length < 2) {
-        raw = samplePointBrightness(this.ctx, w, h, mx, my);
-      }
-      this.lastPathSamples = raw.length;
-      this.lastScanMouseX = mx;
-      this.lastScanMouseY = my;
-      return raw;
-    }
-
-    _barcoderPitchHz(w, h, dt, sound, sampleRate) {
-      const s = this._scanSettings();
-      const period = this._localPeriodAtMouse(w, h);
-      const span = s.scanWidth > 0 ? s.scanWidth : Math.max(2, this.lastPathSamples);
-      if (period > 0 && s.mirrorFreq > 0) {
-        return barcoderPitchHz(s.mirrorFreq, Math.max(span, 1), period);
-      }
-      if (period > 0 && s.mirrorFreq <= 0) {
-        const speed =
-          Math.hypot(this.mouseX - this.prevMouseX, this.mouseY - this.prevMouseY) / Math.max(dt, 1e-4);
-        return speed / period;
-      }
-      return estimatePitchFromSamples(sound, sampleRate);
-    }
-
-    /** Processing: sampleRate = frame_rate × scanWidth（单点时用轨迹像素数代替线宽） */
+    /** 线扫使用振镜设置，单点由 Needle 独立处理。 */
     _scanSettings() {
       if (this.barcodeType === "score" && this.scoreLocked) {
         return {
@@ -3267,35 +2958,6 @@
         };
       }
       return this;
-    }
-
-    _computeSampleRate(sound, dt) {
-      const s = this._scanSettings();
-      const span = s.scanWidth > 0 ? s.scanWidth : Math.max(2, this.lastPathSamples);
-      if (s.mirrorFreq > 0) return s.mirrorFreq * span;
-      const dur = Math.max(dt, 0.006);
-      return Math.max(1, sound.length / dur);
-    }
-
-    _shouldTriggerScan(dt, mx, my) {
-      if (!this.mouseDown || !this.audioOn) return false;
-      if (this.mirrorFreq <= 0) {
-        const dist = Math.hypot(mx - this.prevMouseX, my - this.prevMouseY);
-        this.moveAccum += dist;
-        const thr = this.scanWidth <= 0 ? 2 : Math.max(4, Math.min(this.scanWidth * 0.07, 28));
-        if (this.moveAccum >= thr) {
-          this.moveAccum = 0;
-          return true;
-        }
-        return false;
-      }
-      this.frameAccum += dt;
-      const framePeriod = 1 / this.mirrorFreq;
-      if (this.frameAccum >= framePeriod) {
-        this.frameAccum %= framePeriod;
-        return true;
-      }
-      return false;
     }
 
     _buildDensitySliders() {
@@ -3334,67 +2996,198 @@
       return { x: (e.clientX - rect.left) * sx, y: (e.clientY - rect.top) * sy };
     }
 
+    _releasePointer(immediate = false) {
+      const id = this.pointerId;
+      this.pointerId = null;
+      if (id != null && this.canvas.hasPointerCapture(id)) this.canvas.releasePointerCapture(id);
+      this.mouseDown = false;
+      this.playKey=null;
+      this.keyboard=false;
+      if (this.needle) {
+        this.needle.stop(immediate);
+        this.needle = null;
+        document.getElementById("point-speed").textContent="0 px/s";
+        this.lastProfile=null;
+        this._updatePitchDisplay(0);
+        if (this.barcodeType === "audio") document.getElementById("track-position").textContent = "—";
+      }
+      this.player.stop();
+    }
+
+    _surface(w,h) {
+      const score=this.barcodeType==="score";
+      const key=score ? ["score",this.scoreRevision,this.scoreScrollY].join("/") :
+        [this.barcodeType,this.globalDensity,...this.barDensities,this.imageScrollY,this.imageVersion].join("/");
+      if(this.surface?.key===key) return this.surface;
+      const canvas=document.createElement("canvas");
+      const scale=score ? 3 : 2;
+      canvas.width=w*scale;
+      canvas.height=h*scale;
+      const ctx=canvas.getContext("2d",{willReadFrequently:true});
+      ctx.scale(scale,scale);
+      if(score) {
+        drawScoreSheet(ctx,w,h,this.scoreNotes,this.scoreScrollY,-1,-1,-1,true);
+      } else {
+        drawBassScene(ctx,w,h,this.barDensities,this.globalDensity,this.barcodeType,this.customImage,this.imageScrollY);
+      }
+      let reader;
+      const sample=(x,y)=>{
+        if(x<0||x>=w||y<0||y>=h)return 1;
+        if(!reader) reader=BarcoderOptics.rasterReader(ctx,w,h);
+        return reader(x,y);
+      };
+      return this.surface={canvas,key,sample};
+    }
+
+    _pointReader() {
+      const { w,h }=this._logicalCanvasSize();
+      if (this.barcodeType === "audio") {
+        const track=this.track;
+        return track.gray ? (x=>track.read(x*track.gray.length/w)) : null;
+      }
+      if(this.barcodeType!=="image") return this._surface(w,h).sample;
+      const img=this.customImage;
+      if(!img)return null;
+      // Read the original raster, independent of zoom and preview resolution.
+      const plan=getImageDisplayPlan(w,h,img);
+      const drawW=img.width*plan.scale, left=(w-drawW)/2;
+      const top=plan.scrollable?-this.imageScrollY:(h-plan.drawH)/2;
+      if(!this.imageReader) {
+        const surface=document.createElement("canvas");
+        const scale=Math.min(1,16000/Math.max(img.width,img.height),Math.sqrt(24e6/(img.width*img.height)));
+        surface.width=Math.max(1,Math.round(img.width*scale));
+        surface.height=Math.max(1,Math.round(img.height*scale));
+        const ctx=surface.getContext("2d",{willReadFrequently:true});
+        ctx.fillStyle="#fff";
+        ctx.fillRect(0,0,surface.width,surface.height);
+        ctx.drawImage(img,0,0,surface.width,surface.height);
+        this.imageReader=BarcoderOptics.rasterReader(ctx,drawW,plan.drawH);
+      }
+      const read=this.imageReader;
+      return (x,y)=>x<left||x>=left+drawW||y<top||y>=top+plan.drawH||y<0||y>=h?1:read(x-left,y-top);
+    }
+
     _bindCanvas() {
-      const down = (e) => {
-        this.mouseDown = true;
-        this.frameAccum = 0;
-        this.moveAccum = 0;
+      const position = e => {
         const p = this._canvasPos(e);
-        this.mouseX = p.x;
-        this.mouseY = p.y;
-        this.prevMouseX = p.x;
-        this.prevMouseY = p.y;
-        this.lastScanMouseX = p.x;
-        this.lastScanMouseY = p.y;
-        if (this.barcodeType === "score") {
-          const { w, h } = this._logicalCanvasSize();
-          this._scanRowHit = hitTestScoreRow(
-            p.x,
-            p.y,
-            w,
-            h,
-            this.scoreNotes,
-            this.scoreScrollY
-          );
-        } else {
-          this._scanRowHit = null;
+        const { w, h } = this._logicalCanvasSize();
+        this.mouseX = clamp(p.x, 0, w);
+        this.mouseY = clamp(p.y, 0, h);
+        return { x: this.mouseX, y: this.mouseY, time: e.timeStamp };
+      };
+      const move = e => {
+        if (this.pointerId != null && e.pointerId !== this.pointerId) return;
+        if (!this.needle) { position(e); return; }
+        const events = e.getCoalescedEvents?.();
+        for (const event of events?.length ? events : [e]) {
+          const p = position(event);
+          const result = this.needle.move(p);
+          if (!result) continue;
+          this.motionStopped=false;
+          this.lastMotion = performance.now();
+          this.lastProfile = result.data;
+          if (this.barcodeType === "audio") {
+            const seconds = this.track.gray.length / this.track.rate;
+            const speed = result.dx * seconds / (CANVAS_WIDTH * result.dt);
+            document.getElementById("track-position").textContent =
+              (p.x * seconds / CANVAS_WIDTH).toFixed(2) + " s   " + speed.toFixed(2) + "×";
+          } else {
+            const speed = Math.hypot(result.dx,result.dy)/result.dt;
+            document.getElementById("point-speed").textContent=Math.round(speed)+" px/s";
+          }
         }
       };
-      const up = () => {
-        this.mouseDown = false;
-        this.lastScanMouseX = null;
-        this.lastScanMouseY = null;
-        this._scanRowHit = null;
-        this.player.stop();
-      };
-      this.canvas.addEventListener("mousedown", down);
-      window.addEventListener("mouseup", up);
-      this.canvas.addEventListener("mousemove", (e) => {
-        const p = this._canvasPos(e);
-        this.mouseX = p.x;
-        this.mouseY = p.y;
+      const frame = this.canvas.closest(".frame");
+      frame.addEventListener("dragover", e => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        frame.classList.add("receiving");
       });
+      frame.addEventListener("dragleave", () => frame.classList.remove("receiving"));
+      frame.addEventListener("drop", e => {
+        frame.classList.remove("receiving");
+        e.preventDefault();
+        const file=e.dataTransfer.files[0];
+        if(!file)return;
+        if(file.type.startsWith("audio/") || this.barcodeType==="audio") {
+          if(this.barcodeType!=="audio")this._setBarcodeType("audio");
+          this._loadAudioForBarcode(file);
+        } else if(file.type.startsWith("image/")) {
+          if(this.barcodeType!=="image")this._setBarcodeType("image");
+          const input=document.getElementById("bass-image-file");
+          input.files=e.dataTransfer.files;
+          input.dispatchEvent(new Event("change"));
+        }
+      });
+      this.canvas.addEventListener("pointerdown", e => {
+        if (this.pointerId != null || e.button !== 0) return;
+        if ((this.barcodeType==="image" && !this.customImage) ||
+            (this.barcodeType==="audio" && !this.track.gray)) {
+          document.getElementById("bass-"+this.barcodeType+"-file").click();
+          return;
+        }
+        e.preventDefault();
+        this.track.stop();
+        this.canvas.focus({preventScroll:true});
+        this.pointerId = e.pointerId;
+        this.canvas.setPointerCapture(e.pointerId);
+        this.mouseDown = true;
+
+        const p = position(e);
+        this.prevMouseX = p.x;
+        this.prevMouseY = p.y;
+
+        if(this._scanSettings().scanWidth>0 && this.audioOn && this.player.ready){
+          const {w,h}=this._logicalCanvasSize();
+          this._scanCycle(this._scanEndpoints(w,h,.01),w,h,true);
+        }
+        if (this._scanSettings().scanWidth === 0 && this.audioOn && this.player.ready) {
+          const read = this.barcodeType==="audio" ? this._pointReader() :
+            BarcoderOptics.spotReader(this._pointReader(),this.pointSpot);
+          if (!read) return;
+          if (this.player.ctx.state === "suspended") this.player.ctx.resume();
+          this.needle = new BarcoderOptics.Needle(this.player.ctx, this.player.master, read, p);
+        }
+      });
+      this.canvas.addEventListener("pointermove", move);
+      this.canvas.addEventListener("pointerup", e => {
+        if (this.pointerId !== e.pointerId) return;
+        if (this.needle) move(e);
+        this._releasePointer();
+      });
+      for (const type of ["pointercancel", "lostpointercapture"]) {
+        this.canvas.addEventListener(type, e => {
+          if (this.pointerId === e.pointerId) this._releasePointer(true);
+        });
+      }
+      const silence = () => { this._releasePointer(true); this.track.stop(); };
+      window.addEventListener("blur", silence);
+      window.addEventListener("pagehide", silence);
+      document.addEventListener("visibilitychange", () => { if (document.hidden) silence(); });
       this.canvas.addEventListener(
         "wheel",
         (e) => {
-          e.preventDefault();
+          if (this.barcodeType === "audio"||e.ctrlKey||e.metaKey) return;
           if (this.barcodeType === "score") {
+            if (!scoreMaxScroll(getScoreLayout(CANVAS_WIDTH,CANVAS_HEIGHT), this.scoreNotes, CANVAS_HEIGHT)) return;
+            e.preventDefault();
             this._scrollScore(e.deltaY);
             return;
           }
+          if (this.needle) return;
           if (this.barcodeType === "image" && this._imageStripMetrics().scrollable) {
+            e.preventDefault();
             this._scrollImage(e.deltaY);
             return;
           }
-          this.scanWidth += e.deltaY > 0 ? -15 : 15;
-          this.scanWidth = clamp(this.scanWidth, 0, 400);
-          this.frameAccum = 0;
-          this.moveAccum = 0;
-          setRangeControlValue("bass-scan-width", this.scanWidth);
+          if(!this.scanWidth)return;
+          e.preventDefault();
+          setRangeControlValue("bass-scan-width",clamp(this.scanWidth+(e.deltaY>0?-10:10),1,400));
         },
         { passive: false }
       );
       window.addEventListener("keydown", (e) => {
+        if(e.ctrlKey||e.metaKey||e.altKey||document.getElementById("manual").open||this._keydownTargetsFormField())return;
         if (this.barcodeType === "score" && (e.key === "x" || e.key === "X")) {
           if (this._keydownTargetsFormField()) return;
           e.preventDefault();
@@ -3412,206 +3205,218 @@
           return;
         }
         if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+        if (this.barcodeType === "score") {
+          e.preventDefault();
+          this._scrollScore(e.key === "ArrowDown" ? 1 : -1);
+          return;
+        }
         if (this.barcodeType !== "image" || !this._imageStripMetrics().scrollable) return;
         e.preventDefault();
         this._scrollImageKeys(e.key === "ArrowDown" ? 1 : -1);
       });
     }
 
-    _scanEndpoints(w, h) {
-      const mx = clamp(this.mouseX, 0, w - 1);
-      const my = clamp(this.mouseY, 0, h - 1);
-      let vx = mx - this.prevMouseX;
-      let vy = my - this.prevMouseY;
-      this.smoothVX += (vx - this.smoothVX) * this.smoothing;
-      this.smoothVY += (vy - this.smoothVY) * this.smoothing;
-      let dx = -this.smoothVY;
-      let dy = this.smoothVX;
-      const cfg = this._scanSettings();
-      if (cfg.scanLockMode === "horizontal") {
-        dx = 1;
-        dy = 0;
-      } else if (cfg.scanLockMode === "vertical") {
-        dx = 0;
-        dy = 1;
-      } else {
-        const len = Math.hypot(dx, dy);
-        if (len < 0.5) {
-          if (cfg.defaultScanAxis === "vertical") {
-            dx = 0;
-            dy = 1;
-          } else {
-            dx = 1;
-            dy = 0;
-          }
-        } else {
-          dx /= len;
-          dy /= len;
-        }
+    _scanEndpoints(w, h, dt) {
+      const mx=clamp(this.mouseX,0,w), my=clamp(this.mouseY,0,h);
+      const cfg=this._scanSettings();
+      const follow=cfg.scanLockMode==="follow";
+      const a=1-Math.exp(-dt/.046);
+      this.smoothVX+=( (mx-this.prevMouseX)/dt-this.smoothVX)*a;
+      this.smoothVY+=( (my-this.prevMouseY)/dt-this.smoothVY)*a;
+      let angle=cfg.scanLockMode==="vertical"?Math.PI/2:0;
+      if (follow) {
+        const moving=Math.hypot(this.smoothVX,this.smoothVY)>18;
+        angle=moving?Math.atan2(this.smoothVX,-this.smoothVY):
+          (cfg.defaultScanAxis==="vertical"?Math.PI/2:0);
+        if(Math.cos(angle)<0) angle+=Math.PI;
       }
-      if (cfg.scanWidth <= 0) {
-        return { p1: { x: mx, y: my }, p2: { x: mx, y: my }, mx, my };
-      }
-      const half = cfg.scanWidth / 2;
-      return {
-        p1: { x: clamp(mx - dx * half, 0, w - 1), y: clamp(my - dy * half, 0, h - 1) },
-        p2: { x: clamp(mx + dx * half, 0, w - 1), y: clamp(my + dy * half, 0, h - 1) },
-        mx,
-        my,
-      };
+      if (cfg.scanLockMode==="angle") angle=this.angle*Math.PI/180;
+      return BarcoderScanner.endpoints(mx,my,angle,cfg.scanWidth);
     }
 
-    _processScanFrame(w, h) {
-      const cfg = this._scanSettings();
-      const { p1, p2, mx, my } = this._scanEndpoints(w, h);
-      const raw = this._sampleScanRaw(w, h, mx, my, p1, p2);
-      if (raw.length < 1) return null;
-      const span = cfg.scanWidth > 0 ? cfg.scanWidth : Math.max(2, this.lastPathSamples);
-      const vol = cfg.autoVolume ? 200 / span : 1;
-      const smoothed = averageSmoothing(raw, cfg.laserWidth, cfg.lerpRatio, cfg.barcodeWindow, vol);
-      if (smoothed.length < 1 || !isAudibleStripe(smoothed)) return null;
-      const ac = removeDc(smoothed);
-      const sound = buildBarcoderSound(ac, cfg.mirrorSwing);
-      if (sound.length < 2) return null;
-      return { sound, p1, p2, smoothed: ac };
+    _scanCycle(beam,w,h,active) {
+      const cfg=this._scanSettings();
+      const {p1,p2}=beam;
+      if(!cfg.scanWidth || !cfg.mirrorFreq || this.barcodeType==="audio")return;
+      if ((this.barcodeType==="score" && this.scoreNotes.length===0) ||
+          (this.barcodeType==="image" && !this.customImage)) {
+        this.cycleKey="";
+        this.playKey=null;
+        this.lastProfile=null;
+        this.player.stop();
+        this._updatePitchDisplay(0);
+        return;
+      }
+      const surface=this._surface(w,h);
+      const key=[surface.key,p1.x.toFixed(2),p1.y.toFixed(2),p2.x.toFixed(2),p2.y.toFixed(2),
+        cfg.mirrorFreq,cfg.laserWidth,cfg.lerpRatio,cfg.mirrorSwing,cfg.barcodeWindow,cfg.autoVolume,
+        cfg.turn,this.player.ctx?.sampleRate].join(":");
+      if(this.cycleKey!==key) {
+        this.cycleKey=key;
+        const reader=this._pointReader();
+        this.cycle=BarcoderScanner.scan(reader,beam,cfg,this.player.ctx?.sampleRate||48000);
+        this.lastProfile=this.cycle?.profile||null;
+        const period=this._localPeriodAtMouse(w,h);
+        const projected=Math.abs(p2.x-p1.x);
+        const regular=this.barcodeType==="vertical"||this.barcodeType==="score";
+        let hz=this.cycle?.hz||0;
+        if(regular && period && this.cycle)
+          hz=barcoderPitchHz(cfg.mirrorFreq,projected,period);
+        this._updatePitchDisplay(hz);
+      }
+      if(active && this.playKey!==key) {
+        this.playKey=key;
+        this.player.play(this.cycle);
+      }
     }
 
     start() {
-      if (this.running) return;
-      this.running = true;
-      this.lastTs = performance.now();
+      if(this.running)return;
+      this.running=true;
+      this.lastTs=performance.now();
       this._loop();
     }
 
-    stop() {
-      this.running = false;
-      this.player.stop();
-    }
-
-    _drawWaveform(smoothed, y0) {
-      const ctx = this.ctx;
-      const n = smoothed.length;
-      if (n < 2) return;
-      const baseY = y0;
-      ctx.strokeStyle = "rgba(0,180,80,0.8)";
-      ctx.lineWidth = 1;
+    _scope() {
+      const canvas=document.getElementById("scope");
+      const ctx=canvas.getContext("2d");
+      const {width:w,height:h}=canvas;
+      let values=this.lastProfile;
+      if(this.barcodeType==="audio" && this.track.gray) {
+        const track=this.track;
+        const first=clamp(Math.round(this.mouseX/CANVAS_WIDTH*track.gray.length)-128,0,Math.max(0,track.gray.length-256));
+        values=Float32Array.from({length:Math.min(256,track.gray.length)},(_,i)=>track.read(first+i));
+        const mean=values.reduce((s,x)=>s+x,0)/values.length;
+        for(let i=0;i<values.length;i++)values[i]-=mean;
+      }
+      if(this.player.ready && (this.mouseDown||this.track.source)) {
+        if(!this.signal)this.signal=new Float32Array(this.player.meter.fftSize);
+        this.player.meter.getFloatTimeDomainData(this.signal);
+        values=this.signal;
+      }
+      ctx.clearRect(0,0,w,h);
+      ctx.strokeStyle="#141414";
+      ctx.lineWidth=Math.max(2,w/canvas.clientWidth);
       ctx.beginPath();
-      for (let i = 0; i < n; i++) {
-        const x = 40 + (i / n) * (CANVAS_WIDTH - 80);
-        const y = baseY - smoothed[i] * 45;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+      const n=values?.length||0;
+      for(let i=0;i<w;i++){
+        const sample=n?values[Math.floor(i*n/w)]:0;
+        ctx.lineTo(i,h/2-clamp(sample,-1,1)*h*.43);
       }
       ctx.stroke();
     }
 
+    _drawBeam(beam,w,h) {
+      const ctx=this.ctx;
+      const {p1,p2,mx,my}=beam;
+      const isTrack=this.barcodeType==="audio";
+      if(isTrack&&!this.track.gray)return;
+      if(this.barcodeType==="score"&&!this.scoreNotes.length)return;
+      if(this.barcodeType==="image"&&!this.customImage)return;
+      ctx.save();
+      ctx.strokeStyle="#ff2319";
+      ctx.lineWidth=this.mouseDown?3.5:2.6;
+      ctx.shadowColor="#ff140e";
+      ctx.shadowBlur=this.mouseDown?15:7;
+      ctx.beginPath();
+      ctx.moveTo(isTrack?mx:p1.x,isTrack?0:p1.y);
+      ctx.lineTo(isTrack?mx:p2.x,isTrack?h:p2.y);
+      ctx.stroke();
+      ctx.fillStyle="#ff2518";
+      ctx.beginPath();
+      ctx.arc(mx,my,this.mouseDown?7:5,0,Math.PI*2);
+      ctx.fill();
+      ctx.shadowBlur=0;
+      ctx.fillStyle="white";
+      ctx.beginPath();
+      ctx.arc(mx,my,2,0,Math.PI*2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     _loop() {
-      if (!this.running) return;
+      if(!this.running)return;
       try {
-        const now = performance.now();
-        const dt = Math.min(0.05, (now - this.lastTs) / 1000);
-        this.lastTs = now;
-        this._syncCanvasResolution();
-        const { w, h } = this._logicalCanvasSize();
-
-        const { p1, p2, mx, my } = this._scanEndpoints(w, h);
-        const cfg = this._scanSettings();
-        if (this.barcodeType === "score") {
-          const hit = hitTestScoreRow(mx, my, w, h, this.scoreNotes, this.scoreScrollY);
-          const hoverIdx = hit ? hit.globalIndex : -1;
-          if (this.scorePinIndex >= 0) {
-            if (this.scorePinIndex >= this.scoreNotes.length) {
-              this._clearScoreRowPin();
-            } else {
-              this.scoreEditIndex = this.scorePinIndex;
-              this.scoreEditVoiceIndex = this.scorePinVoiceIndex;
+        const now=performance.now(), dt=clamp((now-this.lastTs)/1000,.001,.1);
+        this.lastTs=now;
+        const {w,h}=this._logicalCanvasSize();
+        const beam=this._scanEndpoints(w,h,dt);
+        const cfg=this._scanSettings();
+        const score=this.barcodeType==="score";
+        const audio=this.barcodeType==="audio";
+        const active=this.mouseDown && this.audioOn && this.player.ready;
+        const idle=this.needle && now-this.lastMotion>110;
+        const visualKey=[this.canvas.width,this.canvas.height,this.canvas._barcoderScale,this.barcodeType,
+          this.imageVersion,this.imageScrollY,this.scoreScrollY,this.scoreRevision,this.scorePinIndex,
+          this.scorePinVoiceIndex,this.globalDensity,...this.barDensities,this.track.serial,this.track.revision,
+          this.mouseX,this.mouseY,beam.p1.x.toFixed(2),beam.p1.y.toFixed(2),cfg.scanWidth,cfg.mirrorFreq,
+          cfg.laserWidth,cfg.lerpRatio,cfg.mirrorSwing,cfg.barcodeWindow,cfg.autoVolume,cfg.turn,
+          this.player.ready,this.mouseDown,!!this.track.source,BarcoderI18n.locale].join(":");
+        if (visualKey!==this.visualKey || this.track.source) {
+          this.visualKey=visualKey;
+          this._syncCanvasResolution();
+          const ctx=this.ctx;
+          if(score) {
+            const hit=hitTestScoreRow(beam.mx,beam.my,w,h,this.scoreNotes,this.scoreScrollY);
+            if (this.scorePinIndex>=this.scoreNotes.length) this._clearScoreRowPin();
+            if(this.scorePinIndex>=0) {
+              this.scoreEditIndex=this.scorePinIndex;
+              this.scoreEditVoiceIndex=this.scorePinVoiceIndex;
+            } else if(hit && !this.mouseDown &&
+              (hit.globalIndex!==this.scoreEditIndex || hit.voiceIndex!==this.scoreEditVoiceIndex)) {
+              this.scoreEditIndex=hit.globalIndex;
+              this.scoreEditVoiceIndex=hit.voiceIndex;
+              this._syncScoreEditUi(hit);
             }
-          } else if (hit && !this.mouseDown) {
-            if (
-              hit.globalIndex !== this.scoreEditIndex ||
-              hit.voiceIndex !== this.scoreEditVoiceIndex
-            ) {
-              this.scoreEditIndex = hit.globalIndex;
-              this.scoreEditVoiceIndex = hit.voiceIndex;
-              const uiKey = this.scoreEditIndex + ":" + this.scoreEditVoiceIndex;
-              if (uiKey !== this._scoreEditUiKey) {
-                this._scoreEditUiKey = uiKey;
-                this._syncScoreEditUi(hit);
-              }
+            this.scoreScrollY=drawScoreSheet(ctx,w,h,this.scoreNotes,this.scoreScrollY,
+              hit?hit.globalIndex:-1,this.scorePinIndex,this.scorePinVoiceIndex);
+          } else if(audio) {
+            ctx.fillStyle="#fff";
+            ctx.fillRect(0,0,w,h);
+            const x=this.track.draw(ctx,w,h);
+            if(x!=null)beam.mx=x;
+            this.track.inspect(beam.mx/w);
+          } else {
+            ctx.imageSmoothingEnabled=true;
+            ctx.imageSmoothingQuality="high";
+            ctx.drawImage(this._surface(w,h).canvas,0,0,w,h);
+            if(this.barcodeType==="image"&&!this.customImage) {
+              ctx.fillStyle="#636363";
+              ctx.textAlign="center";
+              ctx.font="20px sans-serif";
+              ctx.fillText(t("bar.pickImage"),w/2,h/2,w*.9);
+              ctx.textAlign="left";
             }
           }
-          const pinIdx = this.scorePinIndex;
-          this.scoreScrollY = drawScoreSheet(
-            this.ctx,
-            w,
-            h,
-            this.scoreNotes,
-            this.scoreScrollY,
-            hoverIdx,
-            pinIdx,
-            this.scorePinVoiceIndex
-          );
-        } else {
-          drawBassScene(
-            this.ctx,
-            w,
-            h,
-            this.barDensities,
-            this.globalDensity,
-            this.barcodeType,
-            this.customImage,
-            this.imageScrollY
-          );
+          this._scanCycle(beam,w,h,active);
+          if(score && !active && cfg.scanLockMode==="horizontal")this._updatePitchDisplay(this._scoreHoverPitch(w,h));
+          this._drawBeam(beam,w,h);
+          document.getElementById("scan-position").textContent=
+            "X "+String(Math.round(beam.mx)).padStart(3,"0")+"   Y "+String(Math.round(beam.my)).padStart(3,"0");
+          this._scope();
+        } else if(active && now-(this.lastScope||0)>30) {
+          this.lastScope=now;
+          this._scope();
         }
-        const span = cfg.scanWidth > 0 ? cfg.scanWidth : Math.max(2, this.lastPathSamples);
-        const vol = cfg.autoVolume ? Math.min(1, (200 / span) * 0.04) : 1;
-        if (cfg.scanWidth > 0) {
-          this.ctx.strokeStyle = "rgba(255,0,0," + (0.4 + vol) + ")";
-          this.ctx.lineWidth = Math.max(cfg.laserWidth, 1);
-          this.ctx.beginPath();
-          this.ctx.moveTo(p1.x, p1.y);
-          this.ctx.lineTo(p2.x, p2.y);
-          this.ctx.stroke();
+        if(idle && !this.motionStopped) {
+          this.motionStopped=true;
+          document.getElementById("point-speed").textContent="0 px/s";
+          this._updatePitchDisplay(0);
+          if(audio)document.getElementById("track-position").textContent="0×";
         }
-        this.ctx.fillStyle = "#e00";
-        this.ctx.beginPath();
-        this.ctx.arc(mx, my, cfg.scanWidth <= 0 ? 4 : 5, 0, Math.PI * 2);
-        this.ctx.fill();
-
-        if (this._shouldTriggerScan(dt, mx, my)) {
-          const result = this._processScanFrame(w, h);
-          if (result && result.sound.length >= 2) {
-            const sampleRate = this._computeSampleRate(result.sound, dt);
-            this.lastProfile = result.smoothed;
-            this.player.play(result.sound, sampleRate);
-            const pitch = this._barcoderPitchHz(w, h, dt, result.sound, sampleRate);
-            this._updatePitchDisplay(pitch);
-          } else if (this.mouseDown) {
-            this.player.stop();
-          }
-        } else if (!this.mouseDown) {
-          this.player.stop();
-          this.moveAccum = 0;
-          this.frameAccum = 0;
-        }
-
-        if (this.barcodeType === "score" && this.scoreLocked) {
-          this._updatePitchDisplay(this._scoreHoverPitch(w, h));
-        }
-
-        this._drawWaveform(this.lastProfile, h - 40);
-        this.prevMouseX = mx;
-        this.prevMouseY = my;
-      } catch (err) {
-        console.error("Barcoder loop error:", err);
+        this.prevMouseX=this.mouseX;
+        this.prevMouseY=this.mouseY;
+      } catch(err) {
+        this.player.stop();
+        console.error("Barcoder loop error:",err);
       }
-      requestAnimationFrame(() => this._loop());
+      requestAnimationFrame(()=>this._loop());
     }
   }
 
   let sharedCtx = null;
   let bassMode = null;
-  const barcoderPlayer = new BarcoderSamplePlayer();
+  const barcoderPlayer = new BarcoderScanner.Player();
 
   function startEngines(ctx) {
     sharedCtx = ctx;
@@ -3621,53 +3426,35 @@
   }
 
   function mountUnlock() {
-    const overlay = document.getElementById("audio-unlock-overlay");
-    const btn = document.getElementById("audio-unlock-btn");
-    const status = document.getElementById("audio-unlock-status");
-
-    if (!btn) {
-      console.error("Barcoder: 找不到启动按钮");
-      return;
-    }
-
+    const btn=document.getElementById("audio-unlock-btn");
+    const status=document.getElementById("audio-unlock-status");
+    let pending;
     async function doUnlock() {
-      if (sharedCtx && sharedCtx.state === "running") {
-        overlay.classList.add("hidden");
-        return sharedCtx;
-      }
-      if (status) status.textContent = t("unlock.starting");
-      btn.disabled = true;
+      if(pending)return pending;
       try {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) throw new Error("浏览器不支持 Web Audio");
-        const ctx = new Ctx();
-        if (ctx.state === "suspended") await ctx.resume();
-        const buf = ctx.createBuffer(1, 1, ctx.sampleRate);
-        const src = ctx.createBufferSource();
-        src.buffer = buf;
-        src.connect(ctx.destination);
-        src.start(0);
-        startEngines(ctx);
-        if (status) status.textContent = t("unlock.ready");
-        overlay.classList.add("hidden");
-        overlay.setAttribute("aria-hidden", "true");
-        return ctx;
-      } catch (e) {
-        console.error(e);
-        if (status) status.textContent = t("unlock.fail", { msg: e.message });
-        btn.disabled = false;
+        if(!sharedCtx || sharedCtx.state==="closed"){
+          const Ctx=window.AudioContext||window.webkitAudioContext;
+          startEngines(new Ctx({latencyHint:"interactive"}));
+        }
+        pending=sharedCtx.state==="running"?Promise.resolve(sharedCtx):sharedCtx.resume().then(()=>sharedCtx);
+        await pending;
+        status.textContent="";
+        document.getElementById("audio-unlock-overlay").hidden=true;
+        document.getElementById("master-toggle").hidden=false;
+        bassMode._soundLabel();
+        return sharedCtx;
+      } catch(e) {
+        status.textContent=t("unlock.fail",{msg:e.message});
         throw e;
+      } finally {
+        pending=null;
       }
     }
-
-    window.__barcoderUnlock = doUnlock;
-
-    btn.addEventListener("click", function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      doUnlock();
-    });
-
+    window.__barcoderUnlock=doUnlock;
+    const ensure=()=>doUnlock().catch(()=>{});
+    btn.addEventListener("click",ensure);
+    bassMode.canvas.addEventListener("pointerdown",ensure,true);
+    for(const id of ["track-play","track-reverse"]) document.getElementById(id).addEventListener("click",ensure,true);
   }
 
   function refreshPitchSelects() {
@@ -3689,8 +3476,13 @@
     refreshPitchSelects();
     bassMode._buildDensitySliders();
     bassMode._updateStageLabel();
+    bassMode.track.summary();
+    if (bassMode.imageName) document.getElementById("bass-image-name").textContent=t("bar.loaded",{name:bassMode.imageName});
+    bassMode._syncPointButton();
+    bassMode._heading();
     bassMode._updateScoreSummary();
     bassMode._updateMidiStatus();
+    bassMode._scoreEditTextKey="";
     bassMode._syncScoreEditUi();
     const mirrorVal = document.getElementById("bass-mirror-val");
     if (mirrorVal && bassMode.mirrorFreq <= 0) mirrorVal.textContent = t("scan.manual");
@@ -3706,8 +3498,10 @@
       console.error("Barcoder: canvas not found");
       return;
     }
+    bassCanvas.setAttribute("aria-label",t("canvas.stage"));
     bassMode = new StripedBassMode(bassCanvas, barcoderPlayer);
     mountUnlock();
+    bassMode.start();
   }
 
   if (document.readyState === "loading") {

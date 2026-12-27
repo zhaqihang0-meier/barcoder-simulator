@@ -1,5 +1,7 @@
 # Barcoder — Striped Bass
 
+**[Play online](https://zhaqihang0-meier.github.io/barcoder-simulator/)** · [Scanner preview](output/Barcoder-preview.png) · [Voice editor preview](output/Barcoder-voice-preview.png)
+
 **Languages:** [简体中文](README.md) · [English](README.en.md) · [日本語](README.ja.md)
 
 Web simulation of a photodiode **barcode bass** in the [ELECTRONICOS FANTASTICOS!](https://www.electronicosfantasticos.com/en/) style, using the Processing **Barcoder** scan model: laser sweeps black-and-white stripes → photodiode sampling → mirror swing (forward + reverse audio) → real-time sound.
@@ -18,7 +20,7 @@ The UI is available in **简体中文 / 繁體中文 / English / Español / 日�
 | Windows | Double-click `start.bat` → opens `http://localhost:3456` |
 | CLI | `npx --yes serve .` |
 
-On first use, click **Click to play** to unlock the browser audio engine.
+Hold the canvas to enable audio, or press **Enable sound**. Focus the canvas and hold Space to scan. Esc stops playback and exits focus view.
 
 ---
 
@@ -27,14 +29,16 @@ On first use, click **Click to play** to unlock the browser audio engine.
 | Path | Description |
 |------|-------------|
 | `index.html` | Page entry |
-| `js/app.js` | App logic (single file: scan engine + score editor) |
+| `js/app.js` | Interaction, rendering and score editor |
+| `js/scanner.js` | Optical sampling and mirror playback |
+| `js/optics.js` · `js/track.js` | Grayscale audio track, manual scan, reverse and print |
 | `js/i18n.js` | UI strings |
 | `css/style.css` | Styles |
 | `start.bat` | Windows local server shortcut |
 
 ---
 
-## Two play modes
+## Play, voice and score
 
 ### Barcode play
 
@@ -42,13 +46,20 @@ On first use, click **Click to play** to unlock the browser audio engine.
 
 | Barcode type | Description |
 |--------------|-------------|
+| Wave | Explore changing stripe density and direction |
 | Eight vertical stripes | Per-bar density; classic bass practice |
-| Box glissando barcode | Horizontal period gradient; vertical glissando |
+| Box glissando barcode | Horizontal period gradient; horizontal glissando |
 | Box radial stripes | Rays from center; 2D pitch |
 | Upload image | PNG/JPG, etc.; long strips scroll with wheel |
-| Audio → barcode | Waveform → horizontal bars (**test**; see below) |
+| Audio → barcode | Grayscale audio track, manual scan, reverse and print |
 
-**Audio → barcode (test):** Choose WAV/MP3 (≤10 s), set **Sample density** (cols/s) and **Column width** (px/col), then **Generate barcode** / **Export PNG**. Preview works in the browser, but barcodes **cannot be scanned in the browser** (see the test banner). Wider columns are easier to sweep at steady speed when printed.
+### Point scan and audio barcodes
+
+Set width to 0 or use Point scan. Drag across the pattern. Halving the time to cross it doubles the pitch. Stop to silence or move left to reverse. In Audio → barcode, choose up to 10 seconds of audio or a grayscale image. The middle row is read at full resolution. Use Scan image to check playback, then drag to scratch. Automatic speed does not affect gestures.
+
+Default 11025 columns/s and 800 mm/s give about 350 dpi. For an existing image adjust columns/s by ear. The preview spot setting models a rectangular blur only. Export a full-width PNG or print A4 landscape at 100%, check the 50 mm ruler and join strips without gaps. The default calibration track is 240 mm long and takes 0.30 s. Actual results depend on print and optics.
+
+Audio defaults to min–max normalization. The GitHub reference preset targets mean 77 and standard deviation 38.4 based on the three sample images. Legacy symmetric is available for audio. Images default to their original gray levels. Adjust baseline, contrast, gamma and inversion while checking the clipping percentage. Changing the preset resets the adjustments. Print comparisons includes a 1.5× wider version of your current settings. Scan it 1.5× faster to preserve pitch. Join matching letters in numeric order across pages.
 
 ### Score editor
 
@@ -72,12 +83,15 @@ Compose **row by row**; each row is one barcode. **Frame rate & line width** loc
 |---------|---------|-------|
 | Frame rate (mirror) | 22 Hz | **0** → drag to scan manually |
 | Scan line width | 200 px | **0** → point laser (sample along path) |
-| Laser width (moving avg.) | 2 | Moving average along scan line |
-| Smooth Lerp | 0.5 | Scan direction smoothing |
+| Spot width | 2 px | Spatial smoothing along the scan line |
+| Sensor response | 0.5 | Lower values attenuate more detail |
+| Turn easing | 0% | From linear to sinusoidal sweeps. Scores use linear sweeps. |
 | Mirror swing (forward + reverse audio) | on | Barcoder-style ping-pong waveform |
 | Barcoder window | on | Edge fade on each segment |
 
-**Pitch (footer formula):** `f ≈ frame rate × width / stripe period` (Processing Barcoder)
+For uniform stripes, `pitch ≈ one-way passes per second × projected scan width / stripe period`. Playback uses the audio clock with phase-matched changes. The optics and mirror are approximations pending hardware calibration.
+
+Use the spot control in point mode to adjust the circular aperture. In the voice editor, move over the strip to inspect actual gray values. Click a pitch in the score preview to pin it. Undo and redo are local to the current page.
 
 Score **Vertical stripes** use fractional periods for accurate pitch; **Barcode play** modes use integer-pixel stripes for crisp rendering.
 
@@ -87,7 +101,7 @@ Score **Vertical stripes** use fractional periods for accurate pitch; **Barcode 
 
 - **Scan & play:** hold mouse on stripes (red scan line when width > 0)
 - **Line width:** wheel (in **Score editor**, wheel scrolls the score)
-- **Scan direction:** Follow mouse (⊥ motion) / Lock horizontal / Lock vertical
+- **Scan direction:** Horizontal / Vertical / Follow (⊥ motion) / Angle
 - **Pin row:** **X** (again to unpin)
 - **Delete row:** **Delete**
 - **Long image strip:** wheel or ↑↓
