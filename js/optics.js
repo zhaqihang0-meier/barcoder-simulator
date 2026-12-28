@@ -205,27 +205,35 @@
 
   // A held point produces a DC level. AC coupling suppresses it, even between events.
   class Needle {
-    constructor(ctx, output, read, start, {gain=.38,highpass=24,lookahead=.032}={}) {
+    constructor(ctx, output, read, start, {gain=.38,highpass=24,lookahead}={}) {
       this.ctx = ctx;
-      this.lookahead = lookahead;
+      // Offline rendering intentionally queues the complete trajectory.
+      this.live = typeof ctx.startRendering !== "function";
+      this.lookahead = lookahead ?? (this.live ? .005 : .032);
       this.read = read;
       this.prev = start;
       this.base = read(start.x, start.y);
-      this.source = ctx.createConstantSource();
-      this.source.offset.value = 0;
-      const hp = ctx.createBiquadFilter();
+      const hp = this.hp = ctx.createBiquadFilter();
       hp.type = "highpass";
       hp.frequency.value = highpass;
       hp.Q.value = -3;
       this.gain = ctx.createGain();
       this.gain.gain.value = gain;
-      this.source.connect(hp).connect(this.gain).connect(output);
-      this.source.onended = () => {
-        this.source.disconnect();
-        hp.disconnect();
+      hp.connect(this.gain).connect(output);
+      this.startSource();
+    }
+
+    startSource(initial = 0) {
+      const source = this.source = this.ctx.createConstantSource();
+      source.offset.value = initial;
+      source.connect(this.hp);
+      source.onended = () => {
+        source.disconnect();
+        if (source !== this.source) return;
+        this.hp.disconnect();
         this.gain.disconnect();
       };
-      this.source.start();
+      source.start();
       this.end = 0;
     }
 
@@ -236,16 +244,25 @@
       this.prev = point;
       if (a.x === point.x && a.y === point.y) return;
       // After a pause only the final input interval represents motion.
-      const dt = elapsed > 0.085 ? 1 / 60 : elapsed;
+      const dt = elapsed > (this.live ? .048 : .085) ? 1 / 60 : elapsed;
       const frames = Math.max(2, Math.round(dt * this.ctx.sampleRate));
       const data = trace(this.read, a, point, frames);
-      for (let i = 0; i < data.length; i++) data[i] -= this.base;
       const now = this.ctx.currentTime;
-      const restart = this.end < now + 0.002 || elapsed > 0.085;
+      // The device clock can stall while the first touch wakes the audio
+      // hardware. Replacing the source drops stale input, even in browsers
+      // where cancelling automation leaves an in-progress curve active.
+      if (this.live && this.end > now + .032) {
+        this.source.stop();
+        this.startSource(data[0] - this.base);
+      }
+      for (let i = 0; i < data.length; i++) data[i] -= this.base;
+      const restart = this.end < now + 0.001 || elapsed > 0.085;
       const at = restart ? Math.max(this.end, now + this.lookahead) : this.end;
       const duration = frames / this.ctx.sampleRate;
       this.source.offset.setValueCurveAtTime(data, at, duration);
-      this.end = at + duration + 1e-8;
+      // Web Audio clamps a late start to the render clock. On a busy phone
+      // the clock may have advanced while the browser copied the curve.
+      this.end = Math.max(at, this.ctx.currentTime) + duration + 1e-8;
       return { data, dt, dx: point.x - a.x, dy: point.y - a.y };
     }
 

@@ -1525,6 +1525,14 @@
       document.getElementById("bass-auto-volume").addEventListener("change", (e) => {
         this.autoVolume = e.target.checked;
       });
+      // A browser can suppress the compatibility click immediately after
+      // a fast swipe. Only activate on release within the same mode tab.
+      document.querySelector(".bass-play-mode").addEventListener("pointerup",e=>{
+        if(e.pointerType!=="touch"||!e.isPrimary)return;
+        const tab=e.target.closest(".play-mode-option");
+        const radio=tab?.querySelector("input");
+        if(radio&&!radio.checked&&tab.contains(document.elementFromPoint(e.clientX,e.clientY)))radio.click();
+      });
       document.querySelectorAll('input[name="bass-play-mode"]').forEach((r) => {
         r.addEventListener("change", () => {
           if (!r.checked) return;
@@ -3031,8 +3039,7 @@
       }
     }
 
-    _canvasPos(e) {
-      const rect = this.canvas.getBoundingClientRect();
+    _canvasPos(e, rect = this.canvas.getBoundingClientRect()) {
       const { w, h } = this._logicalCanvasSize();
       const sx = w / rect.width;
       const sy = h / rect.height;
@@ -3111,8 +3118,8 @@
     }
 
     _bindCanvas() {
-      const position = e => {
-        const p = this._canvasPos(e);
+      const position = (e,rect) => {
+        const p = this._canvasPos(e,rect);
         const { w, h } = this._logicalCanvasSize();
         this.mouseX = clamp(p.x, 0, w);
         this.mouseY = clamp(p.y, 0, h);
@@ -3122,10 +3129,15 @@
         if (this.pointerId != null && e.pointerId !== this.pointerId) return;
         if (!this.needle) { position(e); return; }
         const events = e.getCoalescedEvents?.();
+        const rect=this.canvas.getBoundingClientRect();
+        let last;
         for (const event of events?.length ? events : [e]) {
-          const p = position(event);
+          const p = position(event,rect);
           const result = this.needle.move(p);
-          if (!result) continue;
+          if(result)last={p,result};
+        }
+        if(last){
+          const {p,result}=last;
           this.motionStopped=false;
           this.lastMotion = performance.now();
           this.lastProfile = result.data;
@@ -3499,6 +3511,21 @@
     }
     window.__barcoderUnlock=doUnlock;
     const ensure=()=>doUnlock().catch(()=>{});
+    // Some touch browsers only grant activation at the end of a gesture.
+    // An earlier resume() may still be pending after a direct deep link.
+    document.addEventListener("touchend",()=>{
+      if(bassMode.audioOn&&pending&&sharedCtx?.state==="suspended"){
+        sharedCtx.resume().catch(()=>{});
+      }
+    },{passive:true});
+    // Start the device clock during mode selection, before a mobile user's
+    // first stroke. A direct deep link still waits for a user gesture.
+    document.addEventListener("click",e=>{
+      if(!bassMode.audioOn||sharedCtx?.state==="running")return;
+      if(!matchMedia("(any-pointer:coarse)").matches)return;
+      const mode=e.target.closest(".play-mode-option")?.querySelector("input")?.value;
+      if((mode&&mode!=="sheet")||e.target.closest("#p-presets,#p-pads,#track-to-disc,[data-example]"))ensure();
+    },true);
     btn.addEventListener("click",ensure);
     bassMode.canvas.addEventListener("pointerdown",ensure,true);
     for(const id of ["track-play","track-reverse"]) document.getElementById(id).addEventListener("click",ensure,true);

@@ -126,10 +126,18 @@ redo|重做|重做|Redo|Rehacer|やり直す`.split("\n").map(row=>{
         <p class="p-note" data-press="hint"></p>
         <p id="p-overflow" class="p-warning" data-press="overflow" hidden></p>
       </div>
-      <div class="disc-only">
+      <div class="disc-only p-performance">
         <div class="p-deck">
+          <div id="p-rotor" aria-hidden="true"></div>
           <canvas id="p-wheel" tabindex="0" width="1400" height="1400" aria-describedby="p-gesture-hint"></canvas>
           <div class="p-hand" aria-hidden="true">SCRATCH</div>
+          <i id="p-contact" aria-hidden="true"></i>
+          <button type="button" id="p-focus" class="icon" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 9V3H9M15 3H21V9M3 15V21H9M15 21H21V15"/>
+              <path d="M9 3V9H3M21 9H15V3M3 15H9V21M15 21V15H21"/>
+            </svg>
+          </button>
           <div class="p-deck-label top"><span>Ø</span><output id="p-dia-read"></output></div>
           <div class="p-deck-label bottom"><span>RPM</span><output id="p-speed-read"></output></div>
           <div class="p-deck-label end"><span>TRACK</span><output id="p-ring-read"></output></div>

@@ -1,7 +1,40 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {encode,mapGray,lineReader,trace,rasterReader,spotReader,png} = require("../js/optics.js");
+const {encode,mapGray,lineReader,trace,rasterReader,spotReader,png,Needle} = require("../js/optics.js");
 const {inflateSync} = require("node:zlib");
+
+test("A stalled device clock cannot build an unbounded live gesture queue",()=>{
+  let sources=0,stops=0,lead=0,last=0;
+  const node=()=>({connect:next=>next,disconnect(){}});
+  const ctx={
+    sampleRate:48000,currentTime:0,
+    createGain:()=>({...node(),gain:{setTargetAtTime(){}}}),
+    createBiquadFilter:()=>({...node(),frequency:{},Q:{}}),
+    createConstantSource(){
+      sources++;
+      let end=0;
+      return {...node(),start(){},stop(){stops++;},offset:{
+        setValueCurveAtTime(data,at,duration){
+          assert.ok(at>=end,"overlapping curves");
+          assert.ok(Math.abs(data[0]-last)<1e-6,"same optical level across a queue reset");
+          last=data.at(-1);
+          lead=Math.max(lead,at-ctx.currentTime);
+          end=Math.max(ctx.currentTime,at)+duration;
+        }
+      }};
+    }
+  };
+  const needle=new Needle(ctx,{},x=>Math.sin(x),{x:0,y:0,time:0});
+  for(let i=1;i<=100;i++){
+    if(i>30)ctx.currentTime+=.01;
+    needle.move({x:i,y:0,time:i*10});
+    assert.ok(needle.end-ctx.currentTime<.043);
+  }
+  assert.ok(lead<=.032);
+  assert.ok(sources>1&&sources<15);
+  needle.stop();
+  assert.equal(stops,sources);
+});
 
 test("min-max preserves asymmetric peaks and ignores a constant offset",()=>{
   const audio = Float32Array.of(-1,0,0,3);
