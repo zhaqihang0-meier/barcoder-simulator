@@ -145,7 +145,8 @@ async function mobile(b){
   await p.waitForFunction(()=>document.getElementById("p-ring-read").textContent==="06");
   await send("touchMove",finger(.8),await pad(8));
   await p.waitForFunction(()=>document.getElementById("p-ring-read").textContent==="08");
-  await send("touchEnd",finger(.8));
+  await send("touchEnd",await pad(8));
+  assert.equal(await p.locator("#p-wheel[data-grip]").count(),1);
   await send("touchMove",finger(.9));
   assert.equal(await p.locator("#p-wheel[data-grip]").count(),1);
   await shot(p,"scratch-mobile");

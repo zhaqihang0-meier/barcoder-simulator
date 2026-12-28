@@ -132,6 +132,8 @@
       "pitch.legend": "实时音高",
       "pitch.audioOn": "发声",
       "hint.scanDefault": "按住鼠标扫描 · 滚轮调线宽",
+      "hint.touchSweep": "一指扫描，另一指上下滑动调摆幅",
+      "hint.touchScore": "按住乐谱扫描，点 ↑ ↓ 翻行",
       "hint.scanScore": "按住鼠标扫描 · 滚轮抽拉乐谱",
       "hint.scanImage": "按住鼠标扫描 · ↑↓ 键抽拉长条 · 滚轮亦可",
       "hint.vertical":
@@ -371,6 +373,8 @@
       "pitch.legend": "即時音高",
       "pitch.audioOn": "發聲",
       "hint.scanDefault": "按住滑鼠掃描 · 滾輪調線寬",
+      "hint.touchSweep": "一指掃描，另一指上下滑動調擺幅",
+      "hint.touchScore": "按住樂譜掃描，點 ↑ ↓ 翻行",
       "hint.scanScore": "按住滑鼠掃描 · 滾輪抽拉樂譜",
       "hint.scanImage": "按住滑鼠掃描 · ↑↓ 鍵抽拉長條 · 滾輪亦可",
       "hint.vertical":
@@ -610,6 +614,8 @@
       "pitch.legend": "Live pitch",
       "pitch.audioOn": "Sound on",
       "hint.scanDefault": "Hold to scan · wheel adjusts line width",
+      "hint.touchSweep": "Hold to scan · slide a second finger up or down to adjust width",
+      "hint.touchScore": "Hold to scan · tap ↑ ↓ to scroll",
       "hint.scanScore": "Hold to scan · wheel scrolls score",
       "hint.scanImage": "Hold to scan · ↑↓ or wheel scrolls strip",
       "hint.vertical":
@@ -847,6 +853,8 @@
       "pitch.legend": "Tono en vivo",
       "pitch.audioOn": "Sonido activo",
       "hint.scanDefault": "Mantener para escanear · rueda = ancho",
+      "hint.touchSweep": "Mantén para tocar y desliza otro dedo ↕ para cambiar el ancho",
+      "hint.touchScore": "Mantén para tocar · pulsa ↑ ↓ para desplazar",
       "hint.scanScore": "Mantener · rueda desplaza partitura",
       "hint.scanImage": "Mantener · ↑↓ o rueda desplaza tira",
       "hint.vertical":
@@ -1084,6 +1092,8 @@
       "pitch.legend": "リアルタイム音高",
       "pitch.audioOn": "発音オン",
       "hint.scanDefault": "押してスキャン · ホイールで線幅",
+      "hint.touchSweep": "1本指で演奏し、もう1本の指を上下に動かして振幅を調整",
+      "hint.touchScore": "長押しで演奏、↑ ↓ で楽譜をスクロール",
       "hint.scanScore": "押してスキャン · ホイールで楽譜スクロール",
       "hint.scanImage": "押してスキャン · ↑↓ またはホイール",
       "hint.vertical":

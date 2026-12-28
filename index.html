@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Barcoder — 条纹贝斯</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='white' stroke='%23121212' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23f22e20'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=voices-1">
-  <link rel="stylesheet" href="css/press.css?v=quality-1">
+  <link rel="stylesheet" href="css/style.css?v=touch-1">
+  <link rel="stylesheet" href="css/press.css?v=touch-1">
 </head>
 <body>
   <header class="mast">
@@ -87,6 +87,7 @@
         <div class="stage-wrap">
           <canvas tabindex="0" id="bass-canvas" width="900" height="610" aria-label="Barcoder"></canvas>
         </div>
+        <div class="sweep-meter" hidden><span data-i18n="scan.lineWidth"></span> <span id="sweep-width"></span> px</div>
         <i></i><i></i><i></i><i></i>
       </div>
       <section class="inspection" hidden>
@@ -425,13 +426,13 @@
     <span>BARCODER　/　OPTICAL SOUND</span>
   </footer>
   <script src="js/scanner.js"></script>
-  <script src="js/i18n.js?v=voices-1"></script>
+  <script src="js/i18n.js?v=touch-1"></script>
   <script src="js/optics.js?v=quality-1"></script>
   <script src="js/examples.js"></script>
   <script src="js/track.js?v=voices-1"></script>
   <script src="js/press-core.js?v=scratch-1"></script>
   <script src="js/press-ui.js?v=quality-1"></script>
-  <script src="js/workshop.js?v=quality-1"></script>
-  <script src="js/app.js?v=quality-1" defer></script>
+  <script src="js/workshop.js?v=touch-1"></script>
+  <script src="js/app.js?v=touch-1" defer></script>
 </body>
 </html>

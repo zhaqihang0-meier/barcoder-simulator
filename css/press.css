@@ -176,16 +176,134 @@ p.p-note {margin:9px 0}
 @media(max-width:360px) and (max-height:600px) {
   #workshop[data-mode=disc] .p-tools {min-height:36px;margin-bottom:6px}
 }
-@media(max-width:940px) and (orientation:landscape) and (max-height:550px) {
-  .p-performance {display:grid;grid-template-columns:minmax(0,1fr) minmax(294px,46%);column-gap:12px;align-items:center}
-  .p-deck {grid-area:1/1/5/2;height:min(46vw,88svh)}
-  .p-performance #p-pads {margin:0}
-  .p-transport {gap:5px;padding-block:6px}
-  .p-readout {margin-top:3px;gap:6px}
-  .p-transport input[type=range] {margin:0}
+/* Keep the artwork in sight as the controls scroll on a landscape phone. */
+@media screen and (orientation:landscape) and (max-width:1100px) and (max-height:550px),
+       screen and (orientation:landscape) and (pointer:coarse) and (max-height:900px) {
+  :root {--page:96%;--mast-height:46px;--stage-height:calc(100dvh - var(--mast-height) - 18px)}
+  html[lang] .mast {grid-template-columns:auto 1fr auto;min-height:var(--mast-height);padding-top:0;column-gap:2vw}
+  .mark {width:clamp(92px,14vw,155px)}
+  html[lang] .bass-play-mode {grid-area:auto;min-height:0;margin:0;justify-content:space-evenly;gap:5px}
+  .play-mode-option {font-size:clamp(11px,1.55vw,14px);text-align:center;line-height:1.25}
+  .tools {gap:5px}
+  .audio-button button,#master-toggle {font-size:12px;padding:7px 9px 7px 32px}
+  .audio-button svg {left:8px;width:17px}
+  #lang-code {display:none}
+  .locale summary {width:30px}
+  @media (max-width:760px) {
+    html[lang] .mast {grid-template-columns:1fr auto}
+    .mast h1 {display:none}
+    html[lang] .bass-play-mode {justify-content:space-between}
+  }
+  @media (max-width:680px) {
+    .audio-button button,#master-toggle {font-size:0;width:34px;height:34px;padding:0}
+    .audio-button svg {left:8px;width:18px}
+  }
+
+  body:not(.focus) #panel-bass:not(.panel--audio),
+  body:not(.disc-focus) #workshop {
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(265px,49%);
+    gap:0 clamp(12px,2vw,22px);align-items:start;padding-block:9px 6px;
+  }
+  .site-footer {padding:8px 0;gap:4px}
+  .site-footer>span {display:none}
+  #panel-bass:not(.panel--audio) .settings,.p-options {margin:0;padding:0;border:0;min-width:0}
+  body:not(.focus) #panel-bass:not(.panel--audio) .stage-column {
+    position:sticky;top:8px;display:grid;grid-template-columns:minmax(0,1fr);
+    container-type:inline-size;grid-template-rows:auto minmax(0,1fr) auto;
+    height:var(--stage-height);row-gap:6px
+  }
+  body:not(.focus) #panel-bass:not(.panel--audio) .frame {
+    min-height:0;min-width:0;max-width:calc(100% - 10px);padding:5px;box-sizing:content-box;
+    height:min(100% - 10px,(100cqw - 10px)*var(--aspect));aspect-ratio:1/var(--aspect);
+    place-self:center;margin:0
+  }
+  #panel-bass {--aspect:calc(610/900)}
+  #panel-bass:is(.panel--score-mode,[data-mode=image]) {--aspect:calc(880/900)}
+  #panel-bass:not(.panel--audio) :is(.stage-nav,.control-head) {gap:4px;min-height:36px;margin:0}
+  #panel-bass:not(.panel--audio) .patterns {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;flex:1}
+  .patterns label {flex-direction:column;gap:2px;padding:2px 0 5px;font-size:11px;line-height:1.1;text-align:center}
+  .patterns svg {height:18px}
+  .settings #voice-examples {order:0;margin-top:12px}
+  .scan-switch button {padding:7px 3px}
+  .scan-sliders {margin-block:12px;gap:10px}
+  .scan-sliders .range-row {margin-top:4px}
+  .scan-dir-block {margin:10px 0}
+  .stage-caption {font-size:11px;line-height:1.25;margin:0}
+  #panel-bass:not(.panel--audio) :is(#volume-val,#scan-position,.hints) {display:none}
+  .panel--score-mode .score-top {gap:4px}
+  .panel--score-mode .stage-nav .btn {font-size:12px;min-height:34px;padding:5px 7px}
+  .panel--score-mode .stage-nav .icon {min-width:30px}
+  #panel-bass:not(.panel--audio) .feedback {gap:6px;padding:4px 0;margin:0}
+  .panel--score-mode .stage-caption {display:none}
+  #panel-bass:not(.panel--audio) .freq {font-size:22px}
+  #panel-bass:not(.panel--audio) #scope {height:28px}
+  #panel-bass:not(.panel--audio) #master-volume {width:10vw}
+  .panel--score-mode .scan-dir-block {margin:4px 0}
+  .panel--score-mode .directions {margin:4px 0 0}
+  .panel--score-mode .score-locked {margin:5px 0 8px;line-height:1.35}
+  .panel--score-mode .score-compose-bar {gap:3px}
+  .panel--score-mode .score-page-info {margin:0}
+  .panel--score-mode :is(.score-field-grid,.score-actions--bar) {gap:6px;margin:6px 0}
+  .panel--score-mode .score-actions--bar .btn {font-size:12px;padding:7px 3px}
+  .panel--score-mode :is(select,textarea,input[type=number]) {font-size:16px}
+  .panel--score-mode .score-field select {margin-block:3px 0;padding:5px 3px}
+  .panel--score-mode .advanced>summary {padding:10px 0}
+
+  /* Flatten only layout wrappers. The canvases and their touch targets stay mounted. */
+  body:not(.disc-focus) .p-stage,
+  body:not(.disc-focus) #workshop[data-mode=disc] .p-performance {display:contents}
+  .p-tools,.p-options,.p-bottom,.p-stage>p,.p-performance>:not(.p-deck) {grid-column:2;min-width:0}
+  .p-bottom,.p-stage>p {order:1}
+  .p-stage>.sheet-only,body:not(.disc-focus) .p-deck {
+    position:sticky;top:8px;grid-column:1;grid-row:1/span 9;min-width:0;
+  }
+  .p-board {height:calc(var(--stage-height) - 62px);min-height:150px}
+  .p-stage>.sheet-only>p {margin:4px 0 0;font-size:11px;line-height:1.3}
+  .p-stage>.sheet-only:has(#p-overflow:not([hidden])) .p-note {display:none}
+  .p-zoom {gap:7px;padding-top:7px}
+  #p-zoom {padding:5px}
+  #p-paper-info {font-size:12px}
+  .p-deck {height:min(var(--stage-height),53vw)}
+  .p-deck-label {left:8px;font-size:12px;gap:1px}
+  .p-deck-label.top {top:8px}
+  .p-deck-label.bottom,.p-deck-label.end {bottom:8px}
+  .p-deck-label.end {left:auto;right:8px}
+  .p-deck-label.end output {font-size:18px}
+  #p-pads {display:grid;margin:0}
+  #p-pads button {min-height:35px;padding:6px 2px}
+  .p-transport {gap:5px;padding-block:7px}
   #workshop #p-play {min-width:0}
-  .p-transport input[type=number] {max-width:75px}
-  .p-gesture {margin:4px 0 0}
+  .p-transport input[type=range] {margin:0}
+  .p-transport input[type=number] {max-width:72px}
+  .p-readout {gap:6px;margin-top:3px;min-height:38px}
+  #p-volume {width:clamp(55px,8vw,92px)}
+  .p-gesture {margin:4px 0 0;gap:6px}
+  .p-gesture .p-note {flex-basis:140px;line-height:1.4}
+  .p-tools,.p-head {min-height:36px;margin:0 0 8px;gap:5px}
+  .p-tools .p-row {gap:4px}
+  #workshop .btn,#workshop .file-label {min-height:35px;padding:7px 8px;font-size:12px}
+  .p-head h2,.panel--score-mode .control-head h2 {font-size:18px}
+  .p-fields {gap:7px}
+  .p-section,#workshop details,.p-options {margin-top:12px}
+  .p-section,.p-options {border-top:1px solid var(--line);padding-top:10px}
+  .p-section h3,.p-sub {margin-bottom:7px}
+  .p-note,.p-warning,.p-options output {line-height:1.45}
+  .p-menu {gap:4px}
+  #workshop .p-menu .btn {padding-inline:3px;overflow-wrap:anywhere}
+  .p-select select,.p-num input {height:36px;padding:6px}
+  @media (max-width:760px) {
+    #p-paper-info {display:none}
+    #p-zoom {margin-left:auto;min-width:0}
+    .panel--score-mode .stage-nav .btn,#workshop .p-tools .btn {padding-inline:5px}
+    .panel--score-mode .stage-nav :is(#score-back,#score-forward),
+    #workshop .p-history .btn {font-size:0;padding:0;min-width:32px}
+    :is(#score-back,#p-back)::before {content:"↶";font:21px/1 Arial}
+    :is(#score-forward,#p-next)::before {content:"↷";font:21px/1 Arial}
+    .panel--score-mode .score-top {gap:2px;flex-wrap:nowrap;min-width:0}
+    .panel--score-mode .stage-nav :is(#score-pin,#score-to-sheet) {padding-inline:3px;line-height:1.15;overflow-wrap:anywhere}
+    .panel--score-mode .stage-nav .icon {min-width:27px}
+    .p-gesture {margin:3px 0 0}
+  }
 }
 /* Leave the editing controls in place when switching to performance view. */
 .disc-focus :is(.mast,.site-footer,.p-options,.p-tools,.p-bottom,.p-stage>p,#p-gesture-hint) {display:none}

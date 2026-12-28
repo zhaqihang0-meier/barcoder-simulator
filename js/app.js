@@ -26,6 +26,7 @@
   }
 
   const BAR_COUNT = 8;
+  const touchInput = window.matchMedia("(any-pointer:coarse)");
   const CANVAS_WIDTH = 900;
   const CANVAS_HEIGHT = 880;
   /** 语音转条码：最长音频（秒） */
@@ -1143,8 +1144,9 @@
     if (rows.length > 0) {
       ctx.fillStyle = "#888";
       ctx.font = "11px sans-serif";
-      if (scrollY > 2) ctx.fillText(t("canvas.scrollUp"), 8, 14);
-      if (scrollY < maxScroll - 2) ctx.fillText(t("canvas.scrollDown"), w - 88, h - 8);
+      const touch=touchInput.matches;
+      if (scrollY > 2) ctx.fillText(touch?"▲":t("canvas.scrollUp"), 8, 14);
+      if (scrollY < maxScroll - 2) ctx.fillText(touch?"▼":t("canvas.scrollDown"), touch?w-18:w-88, h-8);
       if (pin >= 0) {
         ctx.fillStyle = "#d62e21";
         ctx.fillText(t("canvas.pinnedRow", { n: pin + 1 }), w - 130, 14);
@@ -1439,6 +1441,9 @@
       this.scoreLocked = null;
       this.imageScrollY = 0;
       this.pointerId = null;
+      this.sweepTouch = null;
+      this.sweepMeter = document.querySelector(".sweep-meter");
+      this.sweepWidth = document.getElementById("sweep-width");
       this.needle = null;
       this.track = new BarcoderTrack(player, () => this._releasePointer(true), attachRangeNumberEditor);
       this.midiAccess = null;
@@ -1493,10 +1498,10 @@
         valId: "bass-scan-width-val",
         onChange: (v) => {
           if(!v && !this.settingBeam && this.barcodeType!=="audio")return this._usePoint(true);
+          const changedMode = (this.scanWidth === 0) !== (v === 0);
           this.scanWidth = v;
-          this._syncPointButton();
-
-
+          if(changedMode)this._syncPointButton();
+          if(this.sweepTouch)this.sweepWidth.textContent=String(v);
         },
       });
       attachRangeNumberEditor(document.getElementById("bass-laser-width"), {
@@ -2059,7 +2064,10 @@
         lastRow = i;
       }
       if (info) {
-        if (this.scoreNotes.length === 0) {
+        if (touchInput.matches) {
+          const rows=firstRow<0 ? "0" : (firstRow+1)+"–"+(lastRow+1);
+          info.textContent = "↑ ↓  " + rows + " / " + this.scoreNotes.length;
+        } else if (this.scoreNotes.length === 0) {
           info.textContent = t("score.pageEmpty");
         } else if (firstRow < 0) {
           info.textContent = t("score.pageTotal", { n: this.scoreNotes.length });
@@ -2911,12 +2919,15 @@
     _updateStageLabel() {
       const el = document.querySelector(".scan-line-label");
       if (!el) return;
+      const touch = touchInput.matches;
       if (this.barcodeType === "score") {
-        el.textContent = t("hint.scanScore");
+        el.textContent = t(touch ? "hint.touchScore" : "hint.scanScore");
       } else if (this.barcodeType === "audio") {
         el.textContent = t("hint.scanAudio", {
           sec: this.track.gray ? (this.track.gray.length / this.track.rate).toFixed(2) : "—",
         });
+      } else if (touch && this.scanWidth) {
+        el.textContent = t("hint.touchSweep");
       } else if (this.barcodeType === "image" && this._imageStripMetrics().scrollable) {
         el.textContent = t("hint.scanImage");
       } else {
@@ -3046,7 +3057,17 @@
       return { x: (e.clientX - rect.left) * sx, y: (e.clientY - rect.top) * sy };
     }
 
+    _endSweepTouch() {
+      const touch = this.sweepTouch;
+      if (!touch) return;
+      this.sweepTouch = null;
+      this.sweepMeter.hidden = true;
+      if (this.canvas.hasPointerCapture(touch.id)) this.canvas.releasePointerCapture(touch.id);
+    }
+
     _releasePointer(immediate = false) {
+      this._endSweepTouch();
+      document.body.classList.remove("touch-scanning");
       const id = this.pointerId;
       this.pointerId = null;
       if (id != null && this.canvas.hasPointerCapture(id)) this.canvas.releasePointerCapture(id);
@@ -3126,6 +3147,16 @@
         return { x: this.mouseX, y: this.mouseY, time: e.timeStamp };
       };
       const move = e => {
+        if (this.sweepTouch?.id === e.pointerId) {
+          const touch = this.sweepTouch;
+          // Accumulate subpixel motion and allow immediate reversal at either limit.
+          touch.width = clamp(touch.width + touch.y - e.clientY, 1, 400);
+          touch.y = e.clientY;
+          const width = Math.round(touch.width);
+          if (width !== this.scanWidth) setRangeControlValue("bass-scan-width",width);
+          return;
+        }
+        if (e.pointerType === "touch" && this.pointerId == null) return;
         if (this.pointerId != null && e.pointerId !== this.pointerId) return;
         if (!this.needle) { position(e); return; }
         const events = e.getCoalescedEvents?.();
@@ -3174,6 +3205,19 @@
           input.dispatchEvent(new Event("change"));
         }
       });
+      // A second finger can start on either side of the beam or off the canvas.
+      // Leave native controls, score calibration and single-point traces alone.
+      document.addEventListener("pointerdown", e => {
+        if (e.pointerType !== "touch" || this.pointerId == null || this.sweepTouch ||
+            !document.body.classList.contains("touch-scanning") ||
+            e.target.closest("button,input,select,textarea,label:not(:has(input[type=range])),summary,a,dialog,[contenteditable]")) return;
+        e.preventDefault();
+        this.canvas.setPointerCapture(e.pointerId);
+        this.sweepTouch = {id:e.pointerId, y:e.clientY, width:this.scanWidth};
+        this.sweepMeter.classList.toggle("below",this.mouseY < this._logicalCanvasSize().h / 2);
+        this.sweepWidth.textContent = String(this.scanWidth);
+        this.sweepMeter.hidden = false;
+      }, true);
       this.canvas.addEventListener("pointerdown", e => {
         if (this.pointerId != null || e.button !== 0) return;
         if ((this.barcodeType==="image" && !this.customImage) ||
@@ -3187,6 +3231,9 @@
         this.pointerId = e.pointerId;
         this.canvas.setPointerCapture(e.pointerId);
         this.mouseDown = true;
+        if (e.pointerType === "touch" && this.scanWidth && !this.scoreLocked && this.barcodeType !== "audio") {
+          document.body.classList.add("touch-scanning");
+        }
 
         const p = position(e);
         this.prevMouseX = p.x;
@@ -3206,12 +3253,18 @@
       });
       this.canvas.addEventListener("pointermove", move);
       this.canvas.addEventListener("pointerup", e => {
+        if (this.sweepTouch?.id === e.pointerId) {
+          move(e);
+          this._endSweepTouch();
+          return;
+        }
         if (this.pointerId !== e.pointerId) return;
         if (this.needle) move(e);
         this._releasePointer();
       });
       for (const type of ["pointercancel", "lostpointercapture"]) {
         this.canvas.addEventListener(type, e => {
+          if (this.sweepTouch?.id === e.pointerId) this._endSweepTouch();
           if (this.pointerId === e.pointerId) this._releasePointer(true);
         });
       }
@@ -3413,6 +3466,7 @@
           this.player.ready,this.mouseDown,!!this.track.source,BarcoderI18n.locale].join(":");
         if (visualKey!==this.visualKey || this.track.source) {
           this.visualKey=visualKey;
+          if(this.sweepTouch)this.sweepMeter.classList.toggle("below",beam.my<h/2);
           this._syncCanvasResolution();
           const ctx=this.ctx;
           if(score) {
@@ -3522,7 +3576,7 @@
     // fallback for browsers that grant activation only on release.
     const prepareAudio=e=>{
       if(!bassMode.audioOn||sharedCtx?.state==="running")return;
-      if(!matchMedia("(any-pointer:coarse)").matches)return;
+      if(!touchInput.matches)return;
       const mode=e.target.closest(".play-mode-option")?.querySelector("input")?.value;
       if((mode&&mode!=="sheet")||e.target.closest("#p-presets,#p-pads,#p-focus,#p-play,#p-reverse,#p-scratch,#p-pick,#track-to-disc,[data-example]"))ensure();
     };
@@ -3565,6 +3619,25 @@
     if (mirrorVal && bassMode.mirrorFreq <= 0) mirrorVal.textContent = t("scan.manual");
   }
 
+  // Some browsers swallow the first click after a swipe or two-finger gesture.
+  // Confirm a tap on release, never on a drag, then suppress the duplicate click.
+  function bindPerformanceTap(button) {
+    let tap;
+    button.addEventListener("touchstart",e=>{
+      tap=e.targetTouches.length===1?e.targetTouches[0]:null;
+    },{passive:true});
+    button.addEventListener("touchcancel",()=>{tap=null;},{passive:true});
+    button.addEventListener("touchend",e=>{
+      const p=e.changedTouches[0],start=tap;
+      tap=null;
+      if(!start||!e.cancelable||p.identifier!==start.identifier)return;
+      if(Math.hypot(p.clientX-start.clientX,p.clientY-start.clientY)>12)return;
+      if(!button.contains(document.elementFromPoint(p.clientX,p.clientY)))return;
+      e.preventDefault();
+      button.click();
+    },{passive:false});
+  }
+
   function init() {
     if (typeof BarcoderI18n !== "undefined") {
       BarcoderI18n.onChange = onLocaleChange;
@@ -3591,6 +3664,8 @@
         return c;
       }
     });
+    document.querySelectorAll("#focus-view,.scan-switch button,.score-top button,#p-presets button,.p-performance button:not([data-lane])")
+      .forEach(bindPerformanceTap);
     bassMode.start();
     const openLinkedExample = () => {
       const name=location.hash.slice(1);

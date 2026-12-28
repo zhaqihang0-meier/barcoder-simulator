@@ -58,6 +58,8 @@ Hold the canvas to enable audio, or press **Enable sound**. Focus the canvas and
 
 **Hold** the mouse on the canvas and scan along the stripes; use the **wheel** to adjust **Scan line width**.
 
+On touchscreens, hold one finger on the stripes in line mode. Slide a second finger up to widen the sweep or down to narrow it (1–400 px). Lift the second finger to keep the setting while playing. In landscape, the score, sheet or disc stays visible on the left as you scroll through controls on the right.
+
 | Barcode type | Description |
 |--------------|-------------|
 | Wave | Explore changing stripe density and direction |

@@ -525,23 +525,6 @@
       compact.addEventListener("change",()=>gesture(this.wheel.dataset.gesture));
       for(const mode of ["scratch","pick"])action(mode,()=>gesture(mode));
       gesture("scratch");
-      // After a flick the next compatibility click can be swallowed by the
-      // browser. Confirm a touch on release and suppress the duplicate click.
-      for(const button of this.host.panel.querySelectorAll("#p-presets button,.p-performance button")){
-        let tap;
-        button.addEventListener("touchstart",e=>{
-          tap=e.targetTouches.length===1?e.targetTouches[0]:null;
-        },{passive:true});
-        button.addEventListener("touchend",e=>{
-          const p=e.changedTouches[0],start=tap;
-          tap=null;
-          if(!start||!e.cancelable||p.identifier!==start.identifier)return;
-          if(Math.hypot(p.clientX-start.clientX,p.clientY-start.clientY)>12)return;
-          if(!button.contains(document.elementFromPoint(p.clientX,p.clientY)))return;
-          e.preventDefault();
-          button.click();
-        },{passive:false});
-      }
       for(const id of ["lanes","pads"])this.bindPads(el(id));
       this.wheel.oncontextmenu=e=>e.preventDefault();
       this.wheel.onpointerdown=e=>{
