@@ -3116,7 +3116,28 @@
 
     _showSweepWidth() {
       const percent = 100*this.scanWidth / Number(document.getElementById("bass-scan-width").max);
-      this.sweepWidth.textContent = +percent.toFixed(2)+"%";
+      // One pixel is 0.25%. Keep the decimal point and percent sign stationary.
+      this.sweepWidth.textContent = percent.toFixed(2).padStart(6)+"%";
+    }
+
+    _slideSweepWidth(touch, e) {
+      const dx = e.clientX - touch.x, dy = e.clientY - touch.y;
+      if (!dx && !dy) return;
+      // Rebase on sideways travel so its vertical drift never gets replayed
+      // when the player turns the same finger up or down.
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        touch.x = e.clientX;
+        touch.y = e.clientY;
+        touch.sideways = true;
+        return;
+      }
+      if (touch.sideways && Math.abs(dy) < 3) return;
+      touch.sideways = false;
+      touch.x = e.clientX;
+      touch.y = e.clientY;
+      touch.width = clamp(touch.width - dy, 1, 400);
+      const width = Math.round(touch.width);
+      if (width !== this.scanWidth) setRangeControlValue("bass-scan-width",width);
     }
 
     _endSecondTouch() {
@@ -3212,15 +3233,8 @@
       const move = e => {
         if (this.secondTouch?.id === e.pointerId) {
           const touch = this.secondTouch;
-          if (touch.mode === "score") {
-            touch.y = e.clientY;
-            return;
-          }
-          // Accumulate subpixel motion and allow immediate reversal at either limit.
-          touch.width = clamp(touch.width + touch.y - e.clientY, 1, 400);
-          touch.y = e.clientY;
-          const width = Math.round(touch.width);
-          if (width !== this.scanWidth) setRangeControlValue("bass-scan-width",width);
+          if (touch.mode === "score") touch.y = e.clientY;
+          else this._slideSweepWidth(touch,e);
           return;
         }
         if (e.pointerType === "touch" && this.pointerId == null) return;
@@ -3286,8 +3300,7 @@
           this.secondTouch = {mode:"score",id:e.pointerId,y:e.clientY,anchor:e.clientY,stride};
           return;
         }
-        this.secondTouch = {mode:"width",id:e.pointerId, y:e.clientY, width:this.scanWidth};
-        this.sweepMeter.classList.toggle("below",this.mouseY < this._logicalCanvasSize().h / 2);
+        this.secondTouch = {mode:"width",id:e.pointerId,x:e.clientX,y:e.clientY,width:this.scanWidth,sideways:false};
         this._showSweepWidth();
         this.sweepMeter.hidden = false;
       }, true);
@@ -3362,7 +3375,7 @@
             this._scrollImage(e.deltaY);
             return;
           }
-          if(!this.scanWidth)return;
+          if(!this.scanWidth || Math.abs(e.deltaX)>=Math.abs(e.deltaY))return;
           e.preventDefault();
           setRangeControlValue("bass-scan-width",clamp(this.scanWidth+(e.deltaY>0?-10:10),1,400));
         },
@@ -3504,18 +3517,20 @@
       ctx.shadowColor="#ff140e";
       ctx.shadowBlur=this.mouseDown?15:7;
       ctx.beginPath();
-      ctx.moveTo(isTrack?mx:p1.x,isTrack?0:p1.y*ratio);
-      ctx.lineTo(isTrack?mx:p2.x,(isTrack?h:p2.y)*ratio);
-      ctx.stroke();
-      ctx.fillStyle="#ff2518";
-      ctx.beginPath();
-      ctx.arc(mx,my*ratio,this.mouseDown?7:5,0,Math.PI*2);
-      ctx.fill();
-      ctx.shadowBlur=0;
-      ctx.fillStyle="white";
-      ctx.beginPath();
-      ctx.arc(mx,my*ratio,2,0,Math.PI*2);
-      ctx.fill();
+      if (isTrack || p1.x!==p2.x || p1.y!==p2.y) {
+        ctx.moveTo(isTrack?mx:p1.x,isTrack?0:p1.y*ratio);
+        ctx.lineTo(isTrack?mx:p2.x,(isTrack?h:p2.y)*ratio);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle="#ff2518";
+        ctx.arc(mx,my*ratio,this.mouseDown?7:5,0,Math.PI*2);
+        ctx.fill();
+        ctx.shadowBlur=0;
+        ctx.fillStyle="white";
+        ctx.beginPath();
+        ctx.arc(mx,my*ratio,2,0,Math.PI*2);
+        ctx.fill();
+      }
       ctx.restore();
     }
 
@@ -3544,7 +3559,6 @@
           this.player.ready,this.mouseDown,!!this.track.source,BarcoderI18n.locale].join(":");
         if (visualKey!==this.visualKey || this.track.source) {
           this.visualKey=visualKey;
-          if(this.secondTouch?.mode==="width")this.sweepMeter.classList.toggle("below",beam.my<h/2);
           this._syncCanvasResolution();
           const ctx=this.ctx;
           if(score) {

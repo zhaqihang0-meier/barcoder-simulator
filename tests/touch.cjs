@@ -13,11 +13,30 @@ async function exercise(page) {
   const width = async () => Number(await page.inputValue("#bass-scan-width"));
   const meter = page.locator(".sweep-meter");
   const position = () => page.textContent("#scan-position");
+  const painted = () => page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+  const beamPixel = offset => page.evaluate(dx=>{
+    const {ctx,mouseX,mouseY}=instrument;
+    const p=ctx.getTransform().transformPoint({x:mouseX+dx,y:mouseY});
+    return [...ctx.getImageData(Math.floor(p.x),Math.floor(p.y),1,1).data];
+  },offset);
+  const meterBox = () => meter.evaluate(el=>{
+    const digits=el.querySelector("#sweep-width").firstChild;
+    const glyph=char=>{
+      const i=digits.data.indexOf(char),r=new Range();
+      r.setStart(digits,i);
+      r.setEnd(digits,i+1);
+      return r;
+    };
+    return [el,...el.children,glyph("."),glyph("%")].map(n=>{
+      const r=n.getBoundingClientRect();
+      return [r.x,r.y,r.width,r.height];
+    });
+  });
   const check = async value => {
     await page.waitForFunction(v=>Number(document.querySelector("#bass-scan-width").value)===v,value,{timeout:1300});
     assert.equal(await width(),value);
     assert.equal(await page.inputValue("#bass-scan-width + input"),String(value));
-    assert.equal(await page.textContent("#sweep-width"),value/4+"%");
+    assert.equal((await page.textContent("#sweep-width")).trim(),(value/4).toFixed(2)+"%");
     assert.equal(await meter.evaluate(el=>getComputedStyle(el,"::before").content),"none");
   };
   await page.goto(url);
@@ -39,15 +58,25 @@ async function exercise(page) {
   const initialPitch=Number(await page.textContent("#bass-freq-display"));
   assert.ok(initialPitch>0);
   await touch("touchStart",scan,slide);
+  const initialBox=await meterBox();
+  await check(200);
+  await touch("touchMove",scan,{...slide,x:slide.x+73,y:slide.y+12});
+  await touch("touchMove",scan,{...slide,x:slide.x+73,y:slide.y+13});
+  await painted();
+  await check(200);
+  await touch("touchMove",scan,slide);
   await touch("touchMove",scan,up);
   await check(260);
   assert.ok(await meter.isVisible());
   await page.waitForFunction(hz=>Number(document.querySelector("#bass-freq-display").textContent)>hz,initialPitch);
   assert.equal(await position(),start);
+  assert.deepEqual(await beamPixel(0),[255,35,25,255],"unbroken red line through the beam center");
+  assert.deepEqual(await meterBox(),initialBox);
   if(output)await page.screenshot({path:path.join(output,"touch-sweep.png"),scale:"css"});
   const shifted={...scan,x:scan.x+28};
   await touch("touchMove",shifted,{...slide,y:slide.y+21});
   await check(179);
+  assert.deepEqual(await meterBox(),initialBox);
   await page.waitForFunction(start=>document.querySelector("#scan-position").textContent!==start,start);
   // With an explicit id CDP ends that contact, leaving the others down.
   await touch("touchEnd",{...slide,y:slide.y+21});
@@ -60,10 +89,12 @@ async function exercise(page) {
   await touch("touchStart",shifted,edge);
   await touch("touchMove",shifted,{...edge,y:110});
   await check(400);
+  assert.deepEqual(await meterBox(),initialBox);
   await touch("touchMove",shifted,{...edge,y:125});
   await check(385);
   await touch("touchMove",shifted,{...edge,y:650});
   await check(1);
+  assert.deepEqual(await meterBox(),initialBox);
   await touch("touchMove",shifted,edge);
   await check(171);
   assert.equal(await page.evaluate(()=>scrollY),0);
@@ -82,6 +113,9 @@ async function exercise(page) {
   await page.tap("#bass-point");
   await page.evaluate(()=>scrollTo(0,0));
   await touch("touchStart",scan);
+  await painted();
+  assert.deepEqual(await beamPixel(0),[255,255,255,255],"point mode retains its white center");
+  assert.deepEqual(await beamPixel(4),[255,37,24,255],"point mode retains its red ring");
   await touch("touchStart",scan,slide);
   await touch("touchMove",shifted,up);
   assert.equal(await width(),0);
@@ -91,6 +125,9 @@ async function exercise(page) {
   assert.equal(await width(),171);
   await page.evaluate(()=>scrollTo(0,0));
   await page.mouse.move(scan.x,scan.y);
+  await page.mouse.wheel(80,0);
+  await painted();
+  assert.equal(await width(),171);
   await page.mouse.wheel(0,-100);
   await page.waitForFunction(()=>document.querySelector("#bass-scan-width").value==="181");
   console.log("Independent scan, pitch, width limits, release order, cancellation, point mode and wheel OK");
@@ -103,8 +140,17 @@ async function exercise(page) {
   const right=point(2,box.x+box.width*.75,box.y+box.height*.5);
   await touch("touchStart",left);
   await touch("touchStart",left,right);
+  const fullBox=await meterBox();
+  const across={...left,y:left.y-85};
+  await touch("touchMove",across,{...right,x:right.x-150,y:right.y+31});
+  await painted();
+  await check(181);
+  assert.deepEqual(await meterBox(),fullBox,"crossing the middle cannot move the meter");
+  await touch("touchMove",across,right);
   await touch("touchMove",left,{...right,y:right.y+31});
   await check(150);
+  assert.deepEqual(await meterBox(),fullBox);
+  if(output)await page.screenshot({path:path.join(output,"touch-sweep-landscape.png"),scale:"css"});
   await touch("touchEnd");
   await page.tap("#focus-view");
   await page.waitForFunction(()=>!document.fullscreenElement);

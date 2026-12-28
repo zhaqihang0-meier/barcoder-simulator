@@ -347,8 +347,7 @@ p.p-note {margin:9px 0}
     margin:0;min-height:0
   }
   body.focus #focus-view {width:44px;height:44px}
-  body.focus .sweep-meter {top:calc(10px + env(safe-area-inset-top))}
-  body.focus .sweep-meter.below {top:auto;bottom:calc(10px + env(safe-area-inset-bottom))}
+  body.focus .sweep-meter {bottom:calc(10px + env(safe-area-inset-bottom))}
   body.disc-focus .p-performance {
     height:100%;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)
   }
