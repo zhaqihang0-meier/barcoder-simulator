@@ -3518,14 +3518,16 @@
         sharedCtx.resume().catch(()=>{});
       }
     },{passive:true});
-    // Start the device clock during mode selection, before a mobile user's
-    // first stroke. A direct deep link still waits for a user gesture.
-    document.addEventListener("click",e=>{
+    // Give the audio device the duration of the tap to start. Keep the click
+    // fallback for browsers that grant activation only on release.
+    const prepareAudio=e=>{
       if(!bassMode.audioOn||sharedCtx?.state==="running")return;
       if(!matchMedia("(any-pointer:coarse)").matches)return;
       const mode=e.target.closest(".play-mode-option")?.querySelector("input")?.value;
-      if((mode&&mode!=="sheet")||e.target.closest("#p-presets,#p-pads,#track-to-disc,[data-example]"))ensure();
-    },true);
+      if((mode&&mode!=="sheet")||e.target.closest("#p-presets,#p-pads,#p-focus,#p-play,#p-reverse,#p-scratch,#p-pick,#track-to-disc,[data-example]"))ensure();
+    };
+    document.addEventListener("pointerdown",prepareAudio,{capture:true,passive:true});
+    document.addEventListener("click",prepareAudio,true);
     btn.addEventListener("click",ensure);
     bassMode.canvas.addEventListener("pointerdown",ensure,true);
     for(const id of ["track-play","track-reverse"]) document.getElementById(id).addEventListener("click",ensure,true);

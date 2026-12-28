@@ -391,8 +391,7 @@
       this.head=.125;
       this.running=false;
       this.wheel=el("wheel");
-      this.rotor=el("rotor");
-      this.buffers=new WeakMap();
+      this.cycles=new WeakMap();
       this.bind();
       this.rings=G.layout(this.d);
     }
@@ -558,7 +557,7 @@
         this.wheel.focus({preventScroll:true});
         this.wheel.setPointerCapture(e.pointerId);
         this.pointer=e.pointerId;
-        const box=this.box=this.wheel.getBoundingClientRect(),p=this.position(e,box);
+        const box=this.wheel.getBoundingClientRect(),p=this.position(e,box);
         const radius=(this.tip??this.reader.mid)/this.d.size,angle=this.head*tau;
         const distance=Math.hypot(p.x-radius*Math.sin(angle),p.y+radius*Math.cos(angle))*box.width;
         if(this.wheel.dataset.gesture==="pick"||distance<=(e.pointerType==="touch"?20:11)){
@@ -566,30 +565,18 @@
         }
         this.beginScratch(p);
       };
-      // Where supported, process the touch samples before the browser's
-      // frame-aligned pointermove. Never read a sample twice.
-      const trace=e=>{
-        const events=e.getCoalescedEvents?.();
-        for(const pt of events?.length?events:[e]){
-          if(pt.timeStamp>this.grip.prev.time)this.scrub(this.position(pt,this.box));
-        }
-      };
-      if("onpointerrawupdate" in window){
-        this.wheel.addEventListener("pointerrawupdate",e=>{
-          if(e.pointerType==="touch"&&this.grip&&e.pointerId===this.pointer)trace(e);
-        },{passive:true});
-      }
       this.wheel.onpointermove=e=>{
         if(e.pointerId===this.second)return this.secondFinger(e);
         if(e.pointerId!==this.pointer)return;
-        const box=this.box;
+        const box=this.wheel.getBoundingClientRect();
         if(!this.grip){this.pick(this.position(e,box));return;}
-        trace(e);
+        const events=e.getCoalescedEvents?.();
+        for(const point of events?.length?events:[e])this.scrub(this.position(point,box));
       };
       this.wheel.onpointerup=e=>{
         if(e.pointerId===this.second){this.second=null;return;}
         if(this.pointer!==e.pointerId)return;
-        const p=this.position(e,this.box);
+        const p=this.position(e,this.wheel.getBoundingClientRect());
         if(this.grip)this.scrub(p);
         const tap=this.grip&&!this.running&&!this.grip.moved&&!this.grip.switched&&p.time-this.grip.start.time<220;
         this.endPointer();
@@ -630,7 +617,7 @@
     }
     secondFinger(e){
       if(!this.grip)return;
-      const p=this.position(e,this.box);
+      const p=this.position(e,this.wheel.getBoundingClientRect());
       const i=G.hit(this.rings,Math.hypot(p.x,p.y)*this.d.size);
       if(i>=0)this.select(i,true);
     }
@@ -662,9 +649,16 @@
         time:e.timeStamp,width:box.width};
     }
     pick(p){
+      const head=this.head;
       this.head=mod(Math.atan2(p.x,-p.y)/tau);
       this.tip=Math.min(this.d.size/2,Math.hypot(p.x,p.y)*this.d.size);
-      this.select(G.hit(this.rings,this.tip));
+      const i=G.hit(this.rings,this.tip);
+      // A radial move within the same ring has not changed the audio phase.
+      if(!this.gap&&i===this.index&&head===this.head){
+        if(!this.running)this.draw();
+        return;
+      }
+      this.select(i);
     }
     beginScratch(p){
       this.freeze();
@@ -683,14 +677,13 @@
       if(!g)return;
       // Join the next ring to the last queued sample, even when several
       // keyboard changes arrive within a single audio scheduling interval.
-      const late=g.needle&&g.needle.end>player.ctx.currentTime+.032;
-      const tail=late?0:g.needle?.end||0;
-      g.needle?.stop(late||!player.enabled);
+      const tail=g.needle?.end||0;
+      g.needle?.stop(!player.enabled);
       g.needle=null;
       if(this.gap||!player.ready||!player.enabled)return;
       const read=G.circularReader(this.loopBuffer(1).getChannelData(0));
       g.needle=new BarcoderOptics.Needle(player.ctx,player.master,read,
-        {x:g.position-this.head,y:0,time:g.prev.time},{gain:1,highpass:18});
+        {x:g.position-this.head,y:0,time:g.prev.time},{gain:1,highpass:18,lookahead:.018});
       g.needle.end=tail;
     }
     scrub(p){
@@ -709,7 +702,7 @@
       this.rotation=mod(g.position);
       g.needle?.move({x:g.position-this.head,y:0,time:p.time});
       const now=performance.now();
-      const rpm=60000*delta/(dt>48?1000/60:Math.max(dt,1));
+      const rpm=60000*delta/(dt>85?1000/60:Math.max(dt,1));
       // Only the numeric readout is smoothed. Audio follows the actual path.
       const blend=now-g.last>75||g.rpm*rpm<=0?1:1-Math.exp(-Math.max(dt,1)/28);
       g.rpm+=(rpm-g.rpm)*blend;
@@ -798,12 +791,12 @@
     }
     loopBuffer(dir){
       const {reader,spot}=this,ctx=this.host.bass.player.ctx;
-      // Keep both directions for each live ring. Rebuilding the layout
-      // releases the old keys, even for long imported voice strips.
-      let cache=this.buffers.get(reader);
-      if(!cache||cache.spot!==spot){
-        cache={spot};
-        this.buffers.set(reader,cache);
+      // Keep the original full-length PCM for both directions. Each layout
+      // creates new reader objects, so edits cannot reuse a stale waveform.
+      let cache=this.cycles.get(reader);
+      if(!cache||cache.spot!==spot||cache.ctx!==ctx){
+        cache={spot,ctx};
+        this.cycles.set(reader,cache);
       }
       if(!cache[dir]){
         const pcm=G.revolution(reader,dir,spot);
@@ -842,7 +835,7 @@
       const n=this.image.width;
       const blurred=this.rings.filter(r=>!r.voice&&r.count*this.rpm>360);
       if(!blurred.length)return this.image;
-      if(this.motion?.width!==n)this.motion=canvas(n,n);
+      this.motion ||= canvas(n,n);
       const ctx=this.motion.getContext("2d");
       ctx.clearRect(0,0,n,n);ctx.drawImage(this.image,0,0);
       const scale=n/this.d.size;
@@ -855,8 +848,8 @@
       }
       return this.motion;
     }
-    render(n=1400){
-      const c=canvas(n,n),ctx=c.getContext("2d"),scale=n/this.d.size;
+    render(){
+      const n=1400,c=canvas(n,n),ctx=c.getContext("2d"),scale=n/this.d.size;
       ctx.translate(n/2,n/2);ctx.scale(scale,scale);
       const circle=(r,color)=>{
         ctx.beginPath();ctx.arc(0,0,r,0,tau);
@@ -895,45 +888,44 @@
       }
       return c;
     }
-    drawHead(){
+    drawPlatter(angle,r){
       const c=this.wheel,ctx=c.getContext("2d"),n=c.width;
-      const r=this.reader;
       ctx.clearRect(0,0,n,n);
-      ctx.save();ctx.translate(n/2,n/2);ctx.scale(n/1400,n/1400);
-      const hole=1400*this.d.bore/(2*this.d.size);
+      ctx.save();ctx.translate(n/2,n/2);
+      ctx.save();ctx.rotate(tau*angle);
+      ctx.drawImage(this.running&&!this.grip?this.blurred:this.image,-n/2,-n/2);
+      ctx.fillStyle="#151515";
+      ctx.fillRect(-3,-n/2,6,22);
+      ctx.restore();
+      const hole=n*this.d.bore/(2*this.d.size);
       ctx.beginPath();ctx.arc(0,0,hole,0,tau);ctx.fillStyle="#e7e7e5";ctx.fill();
       if(hole>4){ctx.strokeStyle="#aaa";ctx.lineWidth=2;ctx.stroke();}
       ctx.rotate(this.head*tau);
-      const pos=(this.tip??r.mid)*1400/this.d.size;
+      const pos=(this.tip??r.mid)*n/this.d.size;
       ctx.strokeStyle="#ff3024";ctx.lineWidth=3;
-      ctx.beginPath();ctx.moveTo(0,-700);ctx.lineTo(0,-pos);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(0,-n/2);ctx.lineTo(0,-pos);ctx.stroke();
       ctx.fillStyle="#ff3024";ctx.shadowColor="#ff3024";ctx.shadowBlur=20;
       ctx.beginPath();ctx.arc(0,-pos,14,0,tau);ctx.fill();
       ctx.shadowBlur=0;ctx.fillStyle="#fff";
       ctx.beginPath();ctx.arc(0,-pos,5,0,tau);ctx.fill();
       ctx.restore();
+      if(this.grip){
+        const g=this.grip,p=g.prev;
+        ctx.beginPath();ctx.arc((.5+p.x)*n,(.5+p.y)*n,32,0,tau);
+        ctx.strokeStyle="white";ctx.lineWidth=10;ctx.stroke();
+        ctx.strokeStyle="#111";ctx.lineWidth=5;ctx.stroke();
+      }
     }
     draw(){
-      const angle=this.turn(),r=this.reader;
-      const image=this.running&&!this.grip?this.blurred:this.image;
-      if(this.rotor.firstChild!==image)this.rotor.replaceChildren(image);
-      this.rotor.style.transform="rotate("+angle+"turn)";
-      if(this.lastReader!==r||this.lastTip!==this.tip||this.lastHead!==this.head){
-        this.drawHead();
-        this.lastReader=r;this.lastTip=this.tip;this.lastHead=this.head;
+      const angle=this.turn(),r=this.reader,g=this.grip;
+      // Reuse the pixels only for a stationary hand. Every new position is
+      // drawn directly at the original 1400 x 1400 resolution.
+      if(!g||g.painted!==g.prev||g.reader!==r||g.tip!==this.tip){
+        this.drawPlatter(angle,r);
+        if(g){g.painted=g.prev;g.reader=r;g.tip=this.tip;}
       }
-      const now=performance.now();
-      if(this.grip){
-        const p=this.grip.prev;
-        el("contact").style.transform="translate("+p.x*p.width+"px,"+p.y*p.width+"px)";
-      }
-      // The platter follows every frame. The scope and numbers can run
-      // independently, leaving time for input on high-refresh displays.
-      if((this.running||this.grip)&&now-this.lastScope<32)return;
-      this.lastScope=now;
-      if(this.grip){
-        const g=this.grip;
-        if(now-g.last>75)g.rpm=0;
+      if(g){
+        if(performance.now()-g.last>75)g.rpm=0;
         this.readout(g.rpm);
       }
       const p=el("wave"),w=p.getContext("2d");
@@ -1008,10 +1000,7 @@
       put("dia-read",fmt(this.d.size)+" mm");
       set("volume",by("master-volume").value);
       this.fields();
-      const resolution=matchMedia("(max-width:940px),(pointer:coarse)").matches?
-        clamp(2*Math.ceil(this.wheel.clientWidth),512,960):1400;
-      if(this.wheel.width!==resolution)this.wheel.width=this.wheel.height=resolution;
-      this.image=this.render(resolution);
+      this.image=this.render();
       if(this.running)this.blurred=this.movingImage();
       this.draw();
       this.sound();

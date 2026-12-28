@@ -128,10 +128,8 @@ redo|重做|重做|Redo|Rehacer|やり直す`.split("\n").map(row=>{
       </div>
       <div class="disc-only p-performance">
         <div class="p-deck">
-          <div id="p-rotor" aria-hidden="true"></div>
           <canvas id="p-wheel" tabindex="0" width="1400" height="1400" aria-describedby="p-gesture-hint"></canvas>
           <div class="p-hand" aria-hidden="true">SCRATCH</div>
-          <i id="p-contact" aria-hidden="true"></i>
           <button type="button" id="p-focus" class="icon" aria-pressed="false">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M3 9V3H9M15 3H21V9M3 15V21H9M15 21H21V15"/>

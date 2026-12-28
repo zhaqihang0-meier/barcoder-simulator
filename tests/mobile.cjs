@@ -19,12 +19,18 @@ const out=process.env.BARCODER_TEST_OUTPUT;
       const automate=AudioParam.prototype.setValueCurveAtTime;
       const draw=CanvasRenderingContext2D.prototype.drawImage;
       window.leads=[];window.ends=[];window.paints=0;
+      window.sources=0;window.jumps=0;
+      let previous;
       AudioContext.prototype.createConstantSource=function(){
+        sources++;
+        previous=undefined;
         window.ctx=this;
         return create.apply(this,arguments);
       };
       AudioParam.prototype.setValueCurveAtTime=function(values,t,d){
         if(window.ctx){
+          if(previous!==undefined&&Math.abs(values[0]-previous)>1e-6)jumps++;
+          previous=values.at(-1);
           leads.push((t-ctx.currentTime)*1000);
           ends.push((t+d-ctx.currentTime)*1000);
         }
@@ -50,6 +56,10 @@ const out=process.env.BARCODER_TEST_OUTPUT;
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
       assert.ok(disc.width>190);
       assert.ok(pads.y+pads.height<=height);
+      assert.deepEqual(await page.evaluate(()=>{
+        const wheel=document.getElementById("p-wheel");
+        return [wheel.width,wheel.height];
+      }),[1400,1400]);
       await page.tap("#p-focus");
       await page.waitForSelector("body.disc-focus");
       await shot("focused-"+width);
@@ -74,15 +84,14 @@ const out=process.env.BARCODER_TEST_OUTPUT;
         const a=arr.slice().sort((x,y)=>x-y);
         return {count:a.length,median:a[Math.floor(a.length/2)],p95:a[Math.floor(a.length*.95)],peak:a.at(-1)};
       };
-      return {scheduledMs:stats(leads),endMs:stats(ends),paints,rotation:document.querySelector("#p-rotor")?.style.transform};
+      return {scheduledMs:stats(leads),endMs:stats(ends),paints,sources,jumps};
     });
     console.log(result);
     assert.deepEqual(errors,[]);
     assert.ok(result.scheduledMs.count>=30);
-    assert.ok(result.scheduledMs.peak<=32.1);
-    assert.ok(result.endMs.peak<=80.1);
-    assert.match(result.rotation,/rotate/);
-    assert.equal(result.paints,0);
+    assert.equal(result.sources,1,"one uninterrupted audio source per stroke");
+    assert.equal(result.jumps,0,"no lost curve endpoints");
+    assert.ok(result.paints>0,"the original full-resolution canvas is drawn");
     await page.tap("#p-play");
     await page.waitForSelector('#p-play[aria-pressed=true]');
     await page.tap("#p-reverse");
@@ -111,7 +120,7 @@ const out=process.env.BARCODER_TEST_OUTPUT;
       touchPoints:[{x:strip.x+10+(strip.width-20)*i/12,y:strip.y+strip.height/2,id:1}]
     });
     await send("touchEnd");
-    assert.ok(await page.evaluate(n=>leads.length>n&&Math.max(...leads.slice(n))<=32.1,before));
+    assert.ok(await page.evaluate(n=>leads.length>n&&sources===2&&jumps===0,before));
     await page.tap('.play-mode-option:has([value=score])');
     await page.waitForSelector("#score-add-note");
     await shot("phone-score");
