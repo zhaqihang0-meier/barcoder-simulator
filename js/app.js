@@ -1512,8 +1512,8 @@
       attachRangeNumberEditor(document.getElementById("bass-scan-width"), {
         valId: "bass-scan-width-val",
         onChange: (v) => {
-          if(!v && !this.settingBeam && this.barcodeType!=="audio")return this._usePoint(true);
           const changedMode = (this.scanWidth === 0) !== (v === 0);
+          if (changedMode && !this.settingBeam) return this._usePoint(v === 0, v);
           this.scanWidth = v;
           if(changedMode)this._syncPointButton();
           if(this.secondTouch?.mode==="width")this._showSweepWidth();
@@ -1628,20 +1628,22 @@
       this._updateStageLabel();
     }
 
-    _usePoint(point) {
+    _usePoint(point, resumeWidth) {
       if(this.barcodeType==="score"||this.barcodeType==="audio")return;
       if(point===(this.scanWidth===0))return;
-      this._releasePointer(true);
+      // Change the sound source at the current beam position. Both fingers
+      // stay captured, including when the width comes back up from zero.
+      this._stopScan(true);
       if(point)this.beforePoint=[this.mirrorFreq||22,this.scanWidth||200];
       const [freq,width]=point?[0,0]:(this.beforePoint||[22,200]);
       this.settingBeam=true;
-      setRangeControlValue("bass-scan-width",width);
+      setRangeControlValue("bass-scan-width",resumeWidth ?? width);
       setRangeControlValue("bass-mirror-freq",freq);
       this.settingBeam=false;
       this.cycleKey="";
       this.lastProfile=null;
       this._updatePitchDisplay(0);
-      this._syncPointButton();
+      if (this.mouseDown) this._startScan(performance.now());
     }
 
     _soundLabel() {
@@ -3135,7 +3137,7 @@
       touch.sideways = false;
       touch.x = e.clientX;
       touch.y = e.clientY;
-      touch.width = clamp(touch.width - dy, 1, 400);
+      touch.width = clamp(touch.width - dy, 0, 400);
       const width = Math.round(touch.width);
       if (width !== this.scanWidth) setRangeControlValue("bass-scan-width",width);
     }
@@ -3156,8 +3158,27 @@
       this.pointerId = null;
       if (id != null && this.canvas.hasPointerCapture(id)) this.canvas.releasePointerCapture(id);
       this.mouseDown = false;
-      this.playKey=null;
       this.keyboard=false;
+      this._stopScan(immediate);
+    }
+
+    _startScan(time) {
+      if (!this.audioOn || !this.player.ready) return;
+      if (this._scanSettings().scanWidth>0) {
+        const {w,h}=this._logicalCanvasSize();
+        this._scanCycle(this._scanEndpoints(w,h,.01),w,h,true);
+        return;
+      }
+      const read = this._pointReader();
+      if (!read) return;
+      const sample = this.barcodeType==="audio" ? read : BarcoderOptics.spotReader(read,this.pointSpot);
+      if (this.player.ctx.state === "suspended") this.player.ctx.resume();
+      this.needle = new BarcoderOptics.Needle(this.player.ctx, this.player.master, sample,
+        {x:this.mouseX,y:this.mouseY,time});
+    }
+
+    _stopScan(immediate) {
+      this.playKey=null;
       if (this.needle) {
         this.needle.stop(immediate);
         this.needle = null;
@@ -3317,7 +3338,7 @@
         this.pointerId = e.pointerId;
         this.canvas.setPointerCapture(e.pointerId);
         this.mouseDown = true;
-        if (e.pointerType === "touch" && this._scanSettings().scanWidth && this.barcodeType !== "audio") {
+        if (e.pointerType === "touch" && this.barcodeType !== "audio") {
           document.body.classList.add("touch-scanning");
         }
 
@@ -3325,17 +3346,7 @@
         this.prevMouseX = p.x;
         this.prevMouseY = p.y;
 
-        if(this._scanSettings().scanWidth>0 && this.audioOn && this.player.ready){
-          const {w,h}=this._logicalCanvasSize();
-          this._scanCycle(this._scanEndpoints(w,h,.01),w,h,true);
-        }
-        if (this._scanSettings().scanWidth === 0 && this.audioOn && this.player.ready) {
-          const read = this.barcodeType==="audio" ? this._pointReader() :
-            BarcoderOptics.spotReader(this._pointReader(),this.pointSpot);
-          if (!read) return;
-          if (this.player.ctx.state === "suspended") this.player.ctx.resume();
-          this.needle = new BarcoderOptics.Needle(this.player.ctx, this.player.master, read, p);
-        }
+        this._startScan(p.time);
       });
       this.canvas.addEventListener("pointermove", move);
       this.canvas.addEventListener("pointerup", e => {
@@ -3369,15 +3380,15 @@
             this._scrollScore(e.deltaY);
             return;
           }
-          if (this.needle) return;
           if (this.barcodeType === "image" && this._imageStripMetrics().scrollable) {
+            if (this.needle) return;
             e.preventDefault();
             this._scrollImage(e.deltaY);
             return;
           }
-          if(!this.scanWidth || Math.abs(e.deltaX)>=Math.abs(e.deltaY))return;
+          if(Math.abs(e.deltaX)>=Math.abs(e.deltaY))return;
           e.preventDefault();
-          setRangeControlValue("bass-scan-width",clamp(this.scanWidth+(e.deltaY>0?-10:10),1,400));
+          setRangeControlValue("bass-scan-width",this.scanWidth+(e.deltaY>0?-10:10));
         },
         { passive: false }
       );

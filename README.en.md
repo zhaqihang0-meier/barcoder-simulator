@@ -58,7 +58,9 @@ Hold the canvas to enable audio, or press **Enable sound**. Focus the canvas and
 
 **Hold** the mouse on the canvas and scan along the stripes; use the **wheel** to adjust **Scan line width**.
 
-On touchscreens, hold one finger on the stripes in line mode. Slide a second finger up to widen the sweep or down to narrow it (1–400 px). Lift the second finger to keep the setting while playing. In landscape, the score, sheet or disc stays visible on the left as you scroll through controls on the right.
+On touchscreens, hold one finger on the stripes. Slide a second finger up to widen the sweep or down to narrow it (0–400 px). At 0%, the beam becomes a point. Drag across the stripes to play and stop moving for silence. Slide the second finger up to resume scanning at the previous mirror frequency without lifting the playing finger. The mouse wheel and width slider work the same way.
+
+In landscape, the score, sheet or disc stays visible on the left as you scroll through controls on the right.
 
 The width indicator shows 50% at 200 px and 100% at 400 px. In the score editor, hold one finger on a row and slide a second finger down for the next row or up for the previous one. Lift the second finger to stay on that row. Tap the corner icon to fill the phone screen or return to editing.
 

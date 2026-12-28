@@ -49,6 +49,36 @@ const out = process.env.BARCODER_TEST_OUTPUT;
     console.log("Sustained stationary sweep",held);
     assert.deepEqual(held,[sweepCount, held[2], held[2], true, true]);
     await page.mouse.up();
+    // The wheel should move through zero during one uninterrupted press.
+    const number = async (id,value) => {
+      await page.fill(id+" + input",String(value));
+      await page.press(id+" + input","Enter");
+    };
+    await number("#bass-mirror-freq",37);
+    await number("#bass-scan-width",7);
+    await stage.hover();
+    await page.mouse.down();
+    await page.mouse.wheel(0,100);
+    await page.waitForFunction(()=>document.querySelector("#bass-point").getAttribute("aria-pressed")==="true");
+    assert.equal(await page.inputValue("#bass-scan-width"),"0");
+    assert.ok(await page.isVisible("#bass-scan-width"));
+    const before=await page.evaluate(()=>[curves,sweeps]);
+    await page.mouse.move(startBox.x+startBox.width*.65,startBox.y+startBox.height/2,{steps:5});
+    // Return to the stripe boundary. A short scan inside a solid bar is silent.
+    await page.mouse.move(startBox.x+startBox.width/2,startBox.y+startBox.height/2,{steps:5});
+    await page.waitForFunction(n=>curves>n,before[0]);
+    assert.equal(await page.evaluate(()=>sweeps),before[1]);
+    await page.mouse.wheel(0,-100);
+    await page.waitForFunction(n=>sweeps>n,before[1]);
+    assert.equal(await page.inputValue("#bass-scan-width"),"10");
+    assert.equal(await page.inputValue("#bass-mirror-freq"),"37");
+    await page.mouse.up();
+    await number("#bass-scan-width",0);
+    assert.equal(await page.inputValue("#bass-mirror-freq"),"0");
+    await number("#bass-scan-width",200);
+    assert.equal(await page.inputValue("#bass-mirror-freq"),"37");
+    await click("#restore");
+    console.log("Wheel and width input switch through zero and restore scan rate");
     await click("#bass-audio-on");
     assert.equal(await page.isChecked("#bass-audio-on"),false);
     await click("#bass-audio-on");
