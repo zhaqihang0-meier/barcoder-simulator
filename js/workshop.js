@@ -1037,9 +1037,7 @@
       });
     }
     focus(enabled){
-      document.body.classList.toggle("disc-focus",enabled);
-      el("focus").setAttribute("aria-pressed",String(enabled));
-      window.scrollTo({top:0,behavior:"instant"});
+      this.bass.setFocus("disc-focus",enabled);
     }
     translate(){
       document.querySelectorAll("[data-press]").forEach(node=>node.textContent=t(node.dataset.press));
@@ -1060,7 +1058,7 @@
         this.bass.visualKey="";
         return;
       }
-      document.body.classList.remove("focus");
+      this.bass.setFocus("focus",false);
       document.querySelector('[name="bass-play-mode"][value="'+mode+'"]').checked=true;
       this.panel.dataset.mode=mode;
       this.editor=this[mode];

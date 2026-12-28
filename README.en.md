@@ -60,6 +60,8 @@ Hold the canvas to enable audio, or press **Enable sound**. Focus the canvas and
 
 On touchscreens, hold one finger on the stripes in line mode. Slide a second finger up to widen the sweep or down to narrow it (1–400 px). Lift the second finger to keep the setting while playing. In landscape, the score, sheet or disc stays visible on the left as you scroll through controls on the right.
 
+The width indicator shows 50% at 200 px and 100% at 400 px. In the score editor, hold one finger on a row and slide a second finger down for the next row or up for the previous one. Lift the second finger to stay on that row. Tap the corner icon to fill the phone screen or return to editing.
+
 | Barcode type | Description |
 |--------------|-------------|
 | Wave | Explore changing stripe density and direction |

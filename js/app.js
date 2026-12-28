@@ -78,20 +78,21 @@
     a.click();
   }
 
-  function syncCanvasResolution(canvas, ctx, logW, logH) {
+  function syncCanvasResolution(canvas, ctx, logW, logH, fill) {
     const dpr = window.devicePixelRatio || 1;
     const cw = canvas.clientWidth;
     if (cw <= 0) return canvas._barcoderScale || 1;
     const scaleX = cw / logW;
     const scale = Math.min(Math.max(1, dpr*scaleX), 3);
     const bw = Math.round(logW * scale);
-    const bh = Math.round(logH * scale);
+    const bh = Math.max(Math.round(logH * scale), fill ? Math.round(canvas.clientHeight*dpr) : 0);
     if (canvas.width !== bw || canvas.height !== bh || canvas._barcoderScale !== scale) {
       canvas.width = bw;
       canvas.height = bh;
       canvas._barcoderScale = scale;
-      ctx.setTransform(scale, 0, 0, scale, 0, 0);
     }
+    ctx.setTransform(scale, 0, 0, fill ? bh/logH : scale, 0, 0);
+    canvas._displayRatio = fill ? (canvas.clientHeight/logH)/(cw/logW) : 1;
     return scale;
   }
 
@@ -1101,7 +1102,12 @@
       ctx.font = n > 1 ? "10px sans-serif" : "11px sans-serif";
       const labelY = y + Math.min(drawH, slotH) * 0.65;
       const pinVi = highlight === "pin" ? (options.pinVoiceIndex != null ? options.pinVoiceIndex : 0) : -1;
-      fillScoreRowLabel(ctx, row, x - 36, labelY, highlight, pinVi);
+      const ratio = ctx.canvas._displayRatio || 1;
+      ctx.save();
+      ctx.translate(x-36,labelY);
+      ctx.scale(1,1/ratio);
+      fillScoreRowLabel(ctx, row, 0, 0, highlight, pinVi);
+      ctx.restore();
     } else if (options.withLabels) {
       ctx.fillStyle = "#444";
       ctx.font = n > 1 ? "10px sans-serif" : "11px sans-serif";
@@ -1441,7 +1447,8 @@
       this.scoreLocked = null;
       this.imageScrollY = 0;
       this.pointerId = null;
-      this.sweepTouch = null;
+      this.secondTouch = null;
+      this.scoreOffsetY = 0;
       this.sweepMeter = document.querySelector(".sweep-meter");
       this.sweepWidth = document.getElementById("sweep-width");
       this.needle = null;
@@ -1473,7 +1480,15 @@
 
     _syncCanvasResolution() {
       const { w, h } = this._logicalCanvasSize();
-      syncCanvasResolution(this.canvas, this.ctx, w, h);
+      const fill = touchInput.matches && document.body.classList.contains("focus");
+      // Fit short scores to the performance surface only. The optical reader,
+      // calibration and print layout keep their original coordinate system.
+      this.displayHeight = h;
+      if (fill && this.barcodeType==="score" && this.scoreNotes.length) {
+        const layout=getScoreLayout(w,h);
+        this.displayHeight=Math.min(h,scoreRowsTotalHeight(layout,this.scoreNotes)+layout.topPad);
+      }
+      syncCanvasResolution(this.canvas, this.ctx, w, this.displayHeight, fill);
     }
 
     _logicalCanvasSize() {
@@ -1501,7 +1516,7 @@
           const changedMode = (this.scanWidth === 0) !== (v === 0);
           this.scanWidth = v;
           if(changedMode)this._syncPointButton();
-          if(this.sweepTouch)this.sweepWidth.textContent=String(v);
+          if(this.secondTouch?.mode==="width")this._showSweepWidth();
         },
       });
       attachRangeNumberEditor(document.getElementById("bass-laser-width"), {
@@ -1635,6 +1650,25 @@
       document.getElementById("lang-code").textContent=BarcoderI18n.locale.split("-")[0].toUpperCase();
     }
 
+    setFocus(mode,enabled) {
+      if (document.body.classList.contains(mode) === enabled) return;
+      document.body.classList.toggle(mode,enabled);
+      document.getElementById(mode==="focus"?"focus-view":"p-focus").setAttribute("aria-pressed",String(enabled));
+      this._onCanvasResize();
+      window.scrollTo({top:0,behavior:"instant"});
+      // The viewport layout also works in browsers that disallow native fullscreen.
+      const root = document.documentElement;
+      if (enabled && touchInput.matches && document.fullscreenEnabled && !document.fullscreenElement) {
+        this.fullscreenMode = mode;
+        root.requestFullscreen({navigationUI:"hide"}).then(()=>{
+          if (!this.fullscreenMode && document.fullscreenElement===root) document.exitFullscreen().catch(()=>{});
+        }).catch(()=>{this.fullscreenMode=null;});
+      } else if (!enabled && this.fullscreenMode===mode) {
+        this.fullscreenMode=null;
+        if (document.fullscreenElement===root) document.exitFullscreen().catch(()=>{});
+      }
+    }
+
     _studio() {
       const byId=id=>document.getElementById(id);
       byId("line-mode").onclick=()=>this._usePoint(false);
@@ -1647,12 +1681,13 @@
       byId("manual-close").onclick=()=>byId("manual").close();
       const locale=document.querySelector(".locale");
       document.addEventListener("click",e=>{if(!locale.contains(e.target)||e.target.closest(".lang-btn"))locale.open=false;});
-      byId("focus-view").onclick=()=>{
-        const focus=document.body.classList.toggle("focus");
-        byId("focus-view").setAttribute("aria-pressed",String(focus));
-        this._onCanvasResize();
-        window.scrollTo({top:0});
-      };
+      byId("focus-view").onclick=()=>this.setFocus("focus",!document.body.classList.contains("focus"));
+      document.addEventListener("fullscreenchange",()=>{
+        if (!document.fullscreenElement && this.fullscreenMode) {
+          this._releasePointer(true);
+          this.setFocus(this.fullscreenMode,false);
+        }
+      });
       byId("restore").onclick=()=>{
         this._releasePointer(true);
         this._usePoint(false);
@@ -2033,14 +2068,14 @@
       });
     }
 
-    _updateScoreSummary() {
+    _updateScoreSummary(scrollOnly=false) {
       const el = document.getElementById("score-locked-summary");
       const info = document.getElementById("score-page-info");
       if (!this.scoreLocked) {
         this._syncBulkFromScore();
         return;
       }
-      if (el) {
+      if (el && !scrollOnly) {
         const range = scorePitchRange(this.scoreLocked.mirrorFreq, this.scoreLocked.scanWidth);
         el.textContent = t("score.locked", {
           mf: this.scoreLocked.mirrorFreq,
@@ -2066,7 +2101,7 @@
       if (info) {
         if (touchInput.matches) {
           const rows=firstRow<0 ? "0" : (firstRow+1)+"–"+(lastRow+1);
-          info.textContent = "↑ ↓  " + rows + " / " + this.scoreNotes.length;
+          info.textContent = rows + " / " + this.scoreNotes.length;
         } else if (this.scoreNotes.length === 0) {
           info.textContent = t("score.pageEmpty");
         } else if (firstRow < 0) {
@@ -2079,7 +2114,8 @@
           });
         }
       }
-      this._syncBulkFromScore();
+      if(scrollOnly)this._syncHistoryControls();
+      else this._syncBulkFromScore();
     }
 
     _renderBulkSyncPanel() {
@@ -2202,7 +2238,31 @@
       const step = scoreRowStep(getScoreLayout(CANVAS_WIDTH, CANVAS_HEIGHT));
       this.scoreScrollY += deltaY > 0 ? step : -step;
       this._clampScoreScroll();
-      this._updateScoreSummary();
+      this._updateScoreSummary(true);
+    }
+
+    _stepScoreTouch(touch) {
+      const travel = touch.y - touch.anchor;
+      if (Math.abs(travel) < touch.stride) return;
+      const dir = Math.sign(travel);
+      // One adjacent row per frame. Discard excess travel on a flick so the
+      // page never keeps advancing after the finger has stopped.
+      touch.anchor = Math.abs(travel) >= 2*touch.stride ? touch.y : touch.anchor + dir*touch.stride;
+      const rows = this.scoreNotes;
+      const layout = getScoreLayout(CANVAS_WIDTH,CANVAS_HEIGHT);
+      const hit = this._scoreRowUnderMouse();
+      if (!hit) return;
+      const index = hit.globalIndex + dir;
+      if (!rows[index]) return;
+      const center = scoreRowYTop(layout,rows,index) + scoreRowDrawHeight(rows[index],layout.rowH)/2;
+      const before = this.scoreScrollY;
+      // Move the paper beneath the beam. At either edge (including a short
+      // score) move the beam by the remainder and keep it there on re-grip.
+      this.scoreScrollY = clamp(Math.round(center-this.mouseY),0,scoreMaxScroll(layout,rows,CANVAS_HEIGHT));
+      const y = center - this.scoreScrollY;
+      this.scoreOffsetY += y-this.mouseY;
+      this.mouseY = this.prevMouseY = y;
+      if (before !== this.scoreScrollY) this._updateScoreSummary(true);
     }
 
     _imageStripMetrics() {
@@ -2953,10 +3013,7 @@
       if(playBarcode)playBarcode.checked=!score&&!audio&&!["sheet","disc"].includes(this.barcodeType);
       document.getElementById("wave-hint").classList.toggle("hidden",this.barcodeType!=="wave");
       panel.dataset.mode=this.barcodeType;
-      if (score || audio) {
-        document.body.classList.remove("focus");
-        document.getElementById("focus-view").setAttribute("aria-pressed","false");
-      }
+      if (score || audio) this.setFocus("focus",false);
       this._heading();
       if (playScore) playScore.checked = score;
       const barcodePanel = document.getElementById("bass-barcode-panel");
@@ -3053,20 +3110,26 @@
     _canvasPos(e, rect = this.canvas.getBoundingClientRect()) {
       const { w, h } = this._logicalCanvasSize();
       const sx = w / rect.width;
-      const sy = h / rect.height;
+      const sy = (this.displayHeight || h) / rect.height;
       return { x: (e.clientX - rect.left) * sx, y: (e.clientY - rect.top) * sy };
     }
 
-    _endSweepTouch() {
-      const touch = this.sweepTouch;
+    _showSweepWidth() {
+      const percent = 100*this.scanWidth / Number(document.getElementById("bass-scan-width").max);
+      this.sweepWidth.textContent = +percent.toFixed(2)+"%";
+    }
+
+    _endSecondTouch() {
+      const touch = this.secondTouch;
       if (!touch) return;
-      this.sweepTouch = null;
+      this.secondTouch = null;
       this.sweepMeter.hidden = true;
       if (this.canvas.hasPointerCapture(touch.id)) this.canvas.releasePointerCapture(touch.id);
     }
 
     _releasePointer(immediate = false) {
-      this._endSweepTouch();
+      this._endSecondTouch();
+      this.scoreOffsetY = 0;
       document.body.classList.remove("touch-scanning");
       const id = this.pointerId;
       this.pointerId = null;
@@ -3143,12 +3206,16 @@
         const p = this._canvasPos(e,rect);
         const { w, h } = this._logicalCanvasSize();
         this.mouseX = clamp(p.x, 0, w);
-        this.mouseY = clamp(p.y, 0, h);
+        this.mouseY = clamp(p.y + this.scoreOffsetY, 0, h);
         return { x: this.mouseX, y: this.mouseY, time: e.timeStamp };
       };
       const move = e => {
-        if (this.sweepTouch?.id === e.pointerId) {
-          const touch = this.sweepTouch;
+        if (this.secondTouch?.id === e.pointerId) {
+          const touch = this.secondTouch;
+          if (touch.mode === "score") {
+            touch.y = e.clientY;
+            return;
+          }
           // Accumulate subpixel motion and allow immediate reversal at either limit.
           touch.width = clamp(touch.width + touch.y - e.clientY, 1, 400);
           touch.y = e.clientY;
@@ -3206,16 +3273,22 @@
         }
       });
       // A second finger can start on either side of the beam or off the canvas.
-      // Leave native controls, score calibration and single-point traces alone.
+      // A score has a fixed sweep. Only its row changes under the second finger.
       document.addEventListener("pointerdown", e => {
-        if (e.pointerType !== "touch" || this.pointerId == null || this.sweepTouch ||
+        if (e.pointerType !== "touch" || this.pointerId == null || this.secondTouch ||
             !document.body.classList.contains("touch-scanning") ||
             e.target.closest("button,input,select,textarea,label:not(:has(input[type=range])),summary,a,dialog,[contenteditable]")) return;
         e.preventDefault();
         this.canvas.setPointerCapture(e.pointerId);
-        this.sweepTouch = {id:e.pointerId, y:e.clientY, width:this.scanWidth};
+        if (this.barcodeType==="score") {
+          const row = scoreRowStep(getScoreLayout(CANVAS_WIDTH,CANVAS_HEIGHT));
+          const stride = clamp(row*this.canvas.getBoundingClientRect().height/this.displayHeight,32,46);
+          this.secondTouch = {mode:"score",id:e.pointerId,y:e.clientY,anchor:e.clientY,stride};
+          return;
+        }
+        this.secondTouch = {mode:"width",id:e.pointerId, y:e.clientY, width:this.scanWidth};
         this.sweepMeter.classList.toggle("below",this.mouseY < this._logicalCanvasSize().h / 2);
-        this.sweepWidth.textContent = String(this.scanWidth);
+        this._showSweepWidth();
         this.sweepMeter.hidden = false;
       }, true);
       this.canvas.addEventListener("pointerdown", e => {
@@ -3231,7 +3304,7 @@
         this.pointerId = e.pointerId;
         this.canvas.setPointerCapture(e.pointerId);
         this.mouseDown = true;
-        if (e.pointerType === "touch" && this.scanWidth && !this.scoreLocked && this.barcodeType !== "audio") {
+        if (e.pointerType === "touch" && this._scanSettings().scanWidth && this.barcodeType !== "audio") {
           document.body.classList.add("touch-scanning");
         }
 
@@ -3253,9 +3326,10 @@
       });
       this.canvas.addEventListener("pointermove", move);
       this.canvas.addEventListener("pointerup", e => {
-        if (this.sweepTouch?.id === e.pointerId) {
+        if (this.secondTouch?.id === e.pointerId) {
           move(e);
-          this._endSweepTouch();
+          if(this.secondTouch.mode==="score")this._stepScoreTouch(this.secondTouch);
+          this._endSecondTouch();
           return;
         }
         if (this.pointerId !== e.pointerId) return;
@@ -3264,7 +3338,7 @@
       });
       for (const type of ["pointercancel", "lostpointercapture"]) {
         this.canvas.addEventListener(type, e => {
-          if (this.sweepTouch?.id === e.pointerId) this._endSweepTouch();
+          if (this.secondTouch?.id === e.pointerId) this._endSecondTouch();
           if (this.pointerId === e.pointerId) this._releasePointer(true);
         });
       }
@@ -3387,6 +3461,7 @@
 
     _scope() {
       const canvas=document.getElementById("scope");
+      if (!canvas.clientWidth) return;
       const ctx=canvas.getContext("2d");
       const {width:w,height:h}=canvas;
       let values=this.lastProfile;
@@ -3422,22 +3497,24 @@
       if(this.barcodeType==="score"&&!this.scoreNotes.length)return;
       if(this.barcodeType==="image"&&!this.customImage)return;
       ctx.save();
+      const ratio=this.canvas._displayRatio || 1;
+      ctx.scale(1,1/ratio);
       ctx.strokeStyle="#ff2319";
       ctx.lineWidth=this.mouseDown?3.5:2.6;
       ctx.shadowColor="#ff140e";
       ctx.shadowBlur=this.mouseDown?15:7;
       ctx.beginPath();
-      ctx.moveTo(isTrack?mx:p1.x,isTrack?0:p1.y);
-      ctx.lineTo(isTrack?mx:p2.x,isTrack?h:p2.y);
+      ctx.moveTo(isTrack?mx:p1.x,isTrack?0:p1.y*ratio);
+      ctx.lineTo(isTrack?mx:p2.x,(isTrack?h:p2.y)*ratio);
       ctx.stroke();
       ctx.fillStyle="#ff2518";
       ctx.beginPath();
-      ctx.arc(mx,my,this.mouseDown?7:5,0,Math.PI*2);
+      ctx.arc(mx,my*ratio,this.mouseDown?7:5,0,Math.PI*2);
       ctx.fill();
       ctx.shadowBlur=0;
       ctx.fillStyle="white";
       ctx.beginPath();
-      ctx.arc(mx,my,2,0,Math.PI*2);
+      ctx.arc(mx,my*ratio,2,0,Math.PI*2);
       ctx.fill();
       ctx.restore();
     }
@@ -3452,6 +3529,7 @@
         const now=performance.now(), dt=clamp((now-this.lastTs)/1000,.001,.1);
         this.lastTs=now;
         const {w,h}=this._logicalCanvasSize();
+        if(this.secondTouch?.mode==="score")this._stepScoreTouch(this.secondTouch);
         const beam=this._scanEndpoints(w,h,dt);
         const cfg=this._scanSettings();
         const score=this.barcodeType==="score";
@@ -3466,7 +3544,7 @@
           this.player.ready,this.mouseDown,!!this.track.source,BarcoderI18n.locale].join(":");
         if (visualKey!==this.visualKey || this.track.source) {
           this.visualKey=visualKey;
-          if(this.sweepTouch)this.sweepMeter.classList.toggle("below",beam.my<h/2);
+          if(this.secondTouch?.mode==="width")this.sweepMeter.classList.toggle("below",beam.my<h/2);
           this._syncCanvasResolution();
           const ctx=this.ctx;
           if(score) {
@@ -3664,7 +3742,7 @@
         return c;
       }
     });
-    document.querySelectorAll("#focus-view,.scan-switch button,.score-top button,#p-presets button,.p-performance button:not([data-lane])")
+    document.querySelectorAll("#focus-view,.scan-switch button,.score-top button,#score-add-note,#score-bulk-generate,#p-presets button,.p-performance button:not([data-lane])")
       .forEach(bindPerformanceTap);
     bassMode.start();
     const openLinkedExample = () => {

@@ -93,6 +93,7 @@ h1:hover .eye { transform:scale(1.45); }
 .patterns label::after { height:2px; }
 .patterns label:hover,.play-mode-option:hover { color:#000; }
 #focus-view[aria-pressed=true] { color:white; background:black; }
+#focus-view[aria-pressed=false] path+path, #focus-view[aria-pressed=true] path:first-child { display:none; }
 #focus-view svg { width:23px; height:23px; }
 .frame {
   position:relative; padding:12px;
@@ -110,9 +111,8 @@ h1:hover .eye { transform:scale(1.45); }
   position:absolute; top:14px; left:50%; transform:translateX(-50%); pointer-events:none;
   color:white; background:var(--ink); padding:5px 10px; font-size:12px; white-space:nowrap;
 }
-.sweep-meter::before { content:"↕"; margin-right:7px; color:#ff6257; }
 .sweep-meter.below { top:auto; bottom:14px; }
-#sweep-width { font:600 14px var(--mono); margin-left:6px; }
+#sweep-width { font:13px var(--mono); margin-left:4px; }
 .panel--score-mode .frame, [data-mode=image] .frame { max-width:max(500px, calc((100vh - 300px) * 1.023)); }
 .panel--audio .frame { max-width:none; }
 .feedback { margin-top:16px; gap:5%; border-block:1px solid var(--line); padding:14px 0; }

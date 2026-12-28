@@ -17,7 +17,8 @@ async function exercise(page) {
     await page.waitForFunction(v=>Number(document.querySelector("#bass-scan-width").value)===v,value,{timeout:1300});
     assert.equal(await width(),value);
     assert.equal(await page.inputValue("#bass-scan-width + input"),String(value));
-    assert.equal(await page.textContent("#sweep-width"),String(value));
+    assert.equal(await page.textContent("#sweep-width"),value/4+"%");
+    assert.equal(await meter.evaluate(el=>getComputedStyle(el,"::before").content),"none");
   };
   await page.goto(url);
   await page.tap('.patterns label:has([value=vertical])');
@@ -96,6 +97,7 @@ async function exercise(page) {
 
   await page.setViewportSize({width:844,height:390});
   await page.tap("#focus-view");
+  await fullScreenCanvas(page);
   const box=await page.locator("#bass-canvas").boundingBox();
   const left=point(1,box.x+box.width*.25,box.y+box.height*.56);
   const right=point(2,box.x+box.width*.75,box.y+box.height*.5);
@@ -105,6 +107,7 @@ async function exercise(page) {
   await check(150);
   await touch("touchEnd");
   await page.tap("#focus-view");
+  await page.waitForFunction(()=>!document.fullscreenElement);
   await page.tap('.play-mode-option:has([value=score])');
   await page.tap("#score-add-note");
   const score=await page.locator("#bass-canvas").boundingBox();
@@ -117,6 +120,97 @@ async function exercise(page) {
   assert.ok(!await meter.isVisible());
   assert.ok(await page.isDisabled("#bass-scan-width"));
   console.log("Landscape focus gesture and score calibration lock OK");
+}
+
+async function fullScreenCanvas(page){
+  await page.waitForFunction(()=>{
+    const c=document.querySelector("#bass-canvas"),r=c.getBoundingClientRect();
+    return r.x===0 && r.y===0 && Math.abs(r.width-innerWidth)<1 && Math.abs(r.height-innerHeight)<1 &&
+      c.height>=Math.floor(r.height*devicePixelRatio);
+  });
+}
+
+async function scoreGestures(page){
+  const cdp=await page.context().newCDPSession(page);
+  const touch=(type,...touchPoints)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints});
+  const row=async index=>{
+    await page.waitForFunction(i=>instrument._scoreRowUnderMouse()?.globalIndex===i,index,{timeout:1400});
+    assert.equal(await page.evaluate(()=>instrument.scoreLocked.scanWidth),150);
+  };
+  const frame=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  // One ordinary row, one long glide, then another ordinary row.
+  await page.selectOption("#score-row-kind","gliss");
+  await page.locator("#score-gliss-height").evaluate(el=>{el.value="300";el.dispatchEvent(new Event("input"));});
+  await page.tap("#score-add-note");
+  await page.selectOption("#score-row-kind","stripes");
+  await page.tap("#score-add-note");
+  assert.deepEqual(await page.evaluate(()=>instrument.scoreNotes.map(r=>r.kind)),["stripes","gliss","stripes"]);
+  await page.evaluate(()=>scrollTo(0,0));
+  await page.tap("#focus-view");
+  await fullScreenCanvas(page);
+  await page.setViewportSize({width:390,height:844});
+  await fullScreenCanvas(page);
+  if(output)await page.screenshot({path:path.join(output,"score-focus.png"),scale:"css"});
+  assert.equal(await page.evaluate(()=>instrument.displayHeight),248);
+  const right={id:1,x:282,y:116},left={id:2,x:54,y:164};
+  await touch("touchStart",right);
+  await row(0);
+  await touch("touchStart",right,left);
+  for(let i=1;i<=21;i++){
+    await touch("touchMove",right,{...left,y:left.y+i*5});
+    if(i===7||i===14||i===21){
+      await frame();
+      await row(i/7-1);
+    }
+  }
+  await touch("touchEnd",{...left,y:left.y+105});
+  await touch("touchMove",{...right,x:right.x-20});
+  await frame();
+  await row(2);
+  await touch("touchStart",right,left);
+  await touch("touchMove",right,{...left,y:left.y-46});
+  await row(1);
+  await touch("touchEnd");
+  await page.tap("#focus-view");
+  await page.waitForFunction(()=>!document.fullscreenElement);
+  await page.setViewportSize({width:844,height:390});
+  await page.fill("#score-bulk-input",Array(28).fill("A4").join(" "));
+  page.once("dialog",dialog=>dialog.accept());
+  await page.tap("#score-bulk-generate");
+  await page.evaluate(()=>{
+    const up=document.getElementById("score-up");
+    for(let i=0;i<30&&!up.disabled;i++)up.click();
+    scrollTo(0,0);
+  });
+  await page.tap("#focus-view");
+  await fullScreenCanvas(page);
+  const scan={id:1,x:610,y:55},control={id:2,x:103,y:52};
+  await touch("touchStart",scan);
+  await row(2);
+  await touch("touchStart",scan,control);
+  for(let i=1;i<=4;i++){
+    for(let dy=4;dy<=32;dy+=4)await touch("touchMove",scan,{...control,y:control.y+(i-1)*32+dy});
+    await row(2+i);
+    assert.ok(Math.abs(await page.evaluate(()=>instrument.mouseY)-55*880/390)<1);
+  }
+  await touch("touchMove",scan,{...control,y:360});
+  await row(7);
+  await page.waitForTimeout(90);
+  await row(7);
+  await touch("touchCancel");
+  assert.ok(await page.evaluate(()=>!instrument.mouseDown&&!instrument.secondTouch&&!instrument.scoreOffsetY));
+  if(await page.evaluate(()=>!!document.fullscreenElement)){
+    await page.evaluate(()=>document.exitFullscreen());
+  }else await page.tap("#focus-view");
+  await page.waitForFunction(()=>!document.fullscreenElement&&!document.body.classList.contains("focus"));
+  // A browser without the native Fullscreen API should fill its visible viewport too.
+  await page.evaluate(()=>Object.defineProperty(document,"fullscreenEnabled",{configurable:true,value:false}));
+  await page.tap("#focus-view");
+  await fullScreenCanvas(page);
+  assert.ok(await page.evaluate(()=>!document.fullscreenElement));
+  await page.tap("#focus-view");
+  await page.evaluate(()=>{delete document.fullscreenEnabled;});
+  console.log("Short score, long glide, re-grip, slow scrolling, flick, cancellation and rotation OK");
 }
 
 async function landscape(page){
@@ -169,7 +263,17 @@ async function landscape(page){
     const errors=[];
     page.setDefaultTimeout(4500);
     page.on("pageerror",e=>errors.push(e.message));
+    await page.addInitScript(()=>{
+      let Workshop;
+      Object.defineProperty(window,"BarcoderWorkshop",{
+        get:()=>Workshop,
+        set:Base=>{Workshop=class extends Base{
+          constructor(bass,bridge){super(bass,bridge);window.instrument=bass;}
+        };}
+      });
+    });
     await exercise(page);
+    await scoreGestures(page);
     await landscape(page);
     assert.deepEqual(errors,[]);
   } finally {await browser.close();}
