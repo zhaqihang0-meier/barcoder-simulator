@@ -101,6 +101,34 @@
     if(Math.hypot(a.x+t*dx,a.y+t*dy)<.05)return 0;
     return Math.atan2(a.x*b.y-a.y*b.x,a.x*b.x+a.y*b.y)/tau;
   }
+
+  // Signed RPM, turns and AudioContext seconds. The time controls describe
+  // a full change between rest and nominal RPM. A finger acting farther
+  // from the spindle exerts more torque (reference radius = 70% of rim).
+  function spinRamp(angle,start,from,to,nominal,ms,radius) {
+    const braking=radius!=null;
+    const leverage=braking ? .35/clamp(radius,.2,.5) : 1;
+    const duration=ms*.001*leverage*Math.min(2,Math.abs(to-from)/nominal);
+    if(!(duration>=.001))return null;
+    // Approximate friction by nearly constant torque. The motor tapers
+    // more strongly as it approaches its set point. Integrate exactly so
+    // even a reversal between display frames follows the same audio path.
+    const k=braking ? .35 : .85,delta=to-from;
+    const end=start+duration;
+    return {
+      start,end,
+      speed(time){
+        if(time>=end)return to;
+        const u=Math.max(0,time-start)/duration;
+        return from+delta*u*(1+k*(1-u));
+      },
+      angle(time){
+        const u=clamp((time-start)/duration,0,1);
+        const travel=from*u+delta*u*u*((1+k)/2-k*u/3);
+        return angle+(duration*travel+Math.max(0,time-end)*to)/60;
+      }
+    };
+  }
   function circularReader(pcm) {
     return turns=>{
       const p=mod(turns)*pcm.length;
@@ -202,7 +230,7 @@
     return a.nx*a.ny<=b.nx*b.ny?a:b;
   }
   const api={tau,mod,clamp,fmt,ring,disc,validate,layout,hit,level,revolution,fitVoice,capacity,
-    scratchStep,circularReader,ringKeys,keyRing,
+    scratchStep,spinRamp,circularReader,ringKeys,keyRing,
     paths,discArt,svg,transform,sheetArt,bounds,printSize,tiles};
   if(typeof module!=="undefined")module.exports=api;
   else root.PressCore=api;

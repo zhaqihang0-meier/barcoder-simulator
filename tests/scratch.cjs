@@ -17,7 +17,14 @@ async function prepare(b,mobile){
   p.on("pageerror",e=>errors.push(e.message));
   p.on("console",m=>{if(m.type()==="error")errors.push(m.text());});
   await p.addInitScript(()=>{
-    window.curves=[];window.motors=[];
+    window.curves=[];window.motors=[];window.slips=[];
+    let Workshop;
+    Object.defineProperty(window,"BarcoderWorkshop",{
+      get:()=>Workshop,
+      set:Base=>{Workshop=class extends Base{
+        constructor(...args){super(...args);window.deck=this.disc;}
+      };}
+    });
     const automate=AudioParam.prototype.setValueCurveAtTime;
     AudioParam.prototype.setValueCurveAtTime=function(data,time,duration){
       curves.push({time,duration,data:Array.from(data)});
@@ -25,7 +32,7 @@ async function prepare(b,mobile){
     };
     const start=AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start=function(time,offset){
-      if(this.loop)motors.push({time,offset,source:this});
+      (this.loop?motors:slips).push({time,offset,source:this});
       return start.apply(this,arguments);
     };
     const create=AudioContext.prototype.createAnalyser;
@@ -40,6 +47,78 @@ async function prepare(b,mobile){
 }
 async function shot(page,name){
   if(out)await page.screenshot({path:path.join(out,name+".png"),scale:"css"});
+}
+async function inertia(b){
+  const p=await prepare(b,false);
+  await p.click(".p-inertia summary");
+  assert.equal(await p.inputValue("#p-brake"),"240");
+  assert.equal(await p.inputValue("#p-return"),"360");
+  for(const id of ["brake","return"]){
+    await p.fill("#p-"+id,"600");
+    await p.press("#p-"+id,"Enter");
+    assert.equal(await p.inputValue("#p-"+id+"-slider"),"600");
+  }
+  await p.click("#p-play");
+  const box=await p.locator("#p-wheel").boundingBox(),a=point(box,.75,.35);
+  await p.mouse.move(a.x,a.y);
+  await p.mouse.down();
+  await p.waitForFunction(()=>deck.liveRPM()<270 && deck.liveRPM()>0);
+  assert.equal(await p.inputValue("#p-rpm"),"300","braking must not edit the set point");
+  const brakeEnd=await p.evaluate(()=>deck.ramp.end);
+  await p.keyboard.press("r");
+  assert.equal(await p.evaluate(()=>deck.ramp.end),brakeEnd,"switching rings preserves momentum");
+  await p.keyboard.press("t");
+  await p.waitForFunction(()=>deck.clock>deck.ramp.end+.1);
+  assert.equal(await p.textContent("#p-speed-read"),"0");
+  assert.ok(await p.evaluate(()=>{
+    const a=new Float32Array(meter.fftSize);
+    meter.getFloatTimeDomainData(a);
+    return !deck.node && a.every(x=>Math.abs(x)<.001);
+  }),"brake ends in silence");
+  const stop=await p.evaluate(()=>deck.turn());
+  await p.mouse.up();
+  await p.waitForFunction(()=>deck.liveRPM()>30&&deck.liveRPM()<285);
+  assert.equal(await p.evaluate(()=>deck.ramp.angle(deck.ramp.start)),stop);
+  // Count actual stripe cycles in each third of the rendered audio.
+  const [down,up,phaseError]=await p.evaluate(()=>{
+    const thirds=({source})=>{
+      const a=source.buffer.getChannelData(0),counts=[0,0,0];
+      for(let i=1;i<a.length;i++)if(a[i-1]<0&&a[i]>=0)counts[Math.floor(3*i/a.length)]++;
+      return counts;
+    };
+    const {time,offset,source}=motors.at(-1);
+    return [thirds(slips[0]),thirds(slips.at(-1)),
+      Math.abs(offset/source.buffer.duration-PressCore.mod(deck.turn(time)-deck.head))];
+  });
+  assert.ok(down[0]>down[1]&&down[1]>down[2]&&up[0]<up[1]&&up[1]<up[2]);
+  assert.ok(phaseError<1e-7,"motor must resume at the actual groove");
+  await p.mouse.down();
+  assert.ok(await p.evaluate(()=>deck.ramp.speed(deck.ramp.start)<300 && deck.liveRPM()>0));
+  await p.mouse.up();
+  await p.mouse.wheel(0,-100);
+  await p.waitForFunction(()=>deck.rpm===315);
+  await p.waitForFunction(()=>deck.liveRPM()===315);
+  await p.mouse.down();
+  await p.waitForFunction(()=>deck.liveRPM()<230);
+  await p.mouse.up();
+  await p.keyboard.press("Escape");
+  await p.waitForFunction(()=>deck.clock>motors.at(-1).time+.15);
+  assert.ok(await p.evaluate(()=>{
+    const a=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(a);
+    return !deck.node&&!deck.grip&&!deck.ramp&&!deck.running&&a.every(x=>Math.abs(x)<.001);
+  }),"a cancelled return must not restart later");
+  const before=await p.evaluate(()=>slips.length);
+  for(const id of ["brake","return"]){
+    await p.press("#p-"+id+"-slider","Home");
+    assert.equal(await p.inputValue("#p-"+id),"0");
+  }
+  await p.click("#p-play");
+  await p.mouse.move(a.x,a.y);await p.mouse.down();
+  assert.ok(await p.evaluate(()=>deck.liveRPM()===0 && !!deck.grip.needle));
+  await p.mouse.up();
+  assert.ok(await p.evaluate(n=>deck.liveRPM()===315 && slips.length===n,before));
+  await p.close();
+  console.log("Brake and return cycles",down,up,"phase, re-grip, rate, cancel and zero settings OK");
 }
 async function desktop(b){
   const p=await prepare(b,false);
@@ -103,6 +182,14 @@ async function desktop(b){
   await shot(p,"scratch");
   assert.equal(await p.evaluate(()=>motors.length),1);
   await p.mouse.up();
+  // The motor loop is now scheduled *after* a signed return from hand speed.
+  assert.ok(await p.evaluate(()=>{
+    const glide=slips.at(-1),motor=motors.at(-1);
+    return Math.abs(glide.time+glide.source.buffer.duration-glide.offset-motor.time)<1e-5 &&
+      glide.time>=curves.at(-1).time+curves.at(-1).duration-1e-5;
+  }));
+  await p.waitForFunction(()=>meter.context.currentTime>=motors.at(-1).time &&
+    document.querySelector("#p-speed-read").textContent==="↺ 300");
   assert.equal(await p.textContent("#p-speed-read"),"↺ 300");
   assert.equal(await p.textContent("#p-tone"),"60 Hz");
   const restart=await p.evaluate(()=>{
@@ -156,12 +243,40 @@ async function mobile(b){
   await send("touchCancel");
   await p.waitForFunction(()=>!document.querySelector("#p-wheel[data-grip]"));
   assert.ok(await p.evaluate(()=>curves.length>=3&&scrollY===0));
+  await p.tap("#p-voices");
+  await p.tap("#p-play");
+  await p.waitForFunction(()=>deck.running);
+  await send("touchStart",finger(.68));
+  await p.waitForFunction(()=>deck.liveRPM()===0);
+  await send("touchStart",finger(.68),await pad(2));
+  await send("touchEnd",await pad(2));
+  // Lift during a reverse stroke. The motor must carry it backwards,
+  // cross zero once and regain the original forward speed.
+  for(const t of [.64,.6,.56,.52])await send("touchMove",finger(t));
+  await send("touchEnd");
+  const signed=await p.evaluate(()=>{
+    const m=deck.ramp;
+    const at=m.start,dt=m.end-at;
+    return [m.speed(at),m.speed(m.end),m.angle(at+dt*.04)-m.angle(at),
+      deck.index,deck.reader.voice.gray.length,deck.node.src.buffer.length];
+  });
+  assert.ok(signed[0]<0&&signed[1]>0&&signed[2]<0,JSON.stringify(signed));
+  assert.deepEqual(signed.slice(3),[1,10197,10197]);
+  await p.waitForFunction(()=>!deck.ramp&&deck.liveRPM()===deck.rpm);
+  await send("touchStart",finger(.58));
+  await send("touchMove",finger(.64));
+  await p.waitForFunction(()=>deck.grip.needle && deck.handRPM(performance.now())===0);
+  await send("touchEnd");
+  assert.equal(await p.evaluate(()=>deck.ramp.speed(deck.ramp.start)),0,"pause clears fling velocity");
+  await p.tap("#p-play");
+  assert.ok(await p.evaluate(()=>!deck.running && !deck.ramp && !deck.node));
   await p.close();
-  console.log("Dual touch on pads and disc, track changes mid-scratch, cancellation OK");
+  console.log("Dual touch on pads and disc, ring changes, reverse release, pause and cancellation OK");
 }
 (async()=>{
   const b=await chromium.launch({channel:"chrome",headless:true,chromiumSandbox:true});
   try{
+    await inertia(b);
     await desktop(b);
     await mobile(b);
     assert.deepEqual(errors,[]);

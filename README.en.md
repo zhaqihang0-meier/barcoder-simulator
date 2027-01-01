@@ -16,7 +16,11 @@ The UI is available in **简体中文 / 繁體中文 / English / Español / 日�
 
 ## [Canvas](https://zhaqihang0-meier.github.io/barcoder-simulator/#sheet) and [Turntable](https://zhaqihang0-meier.github.io/barcoder-simulator/#disc)
 
-Drag the platter to scratch with the mouse or a finger. Hold still to pause. If the motor was running, release to resume from that position. Switch tracks while scratching with the keys shown beside each ring. Rings 1–24 use `12345`, `QWERT`, `ASDFG`, `ZXCVB`, then `6789`. On touchscreens, use a second finger to tap the disc or slide across the numbered pads.
+Drag the platter to scratch with the mouse or a finger. With the motor running, tap to slow the disc or hold to brake. The rim gives you more leverage. Flick backwards and release to hear the disc run in reverse, slow down and regain motor speed. With the motor off, motion stops with your hand.
+
+Open **Scratch inertia** to change the brake and return times. The defaults simulate a 240 ms stop at 70% of the radius and a 360 ms return from rest. Set either time to zero for an instant response. The deck shows live RPM while the controls keep the target speed.
+
+Switch tracks while scratching with the keys shown beside each ring. Rings 1–24 use `12345`, `QWERT`, `ASDFG`, `ZXCVB`, then `6789`. On touchscreens, use a second finger to tap the disc or slide across the numbered pads.
 
 Send a score, strip or disc to the canvas, or drop images onto the paper. Drag to position, resize from a corner or enter dimensions in mm. Use the layer list to select covered objects. Export a self-contained SVG, a PNG with DPI metadata or a printout before reloading. “Play sheet” sends the layout back to the scanner.
 

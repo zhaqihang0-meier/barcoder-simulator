@@ -379,6 +379,7 @@
       this.host.controls();
     }
   }
+  const scratchLeadMs=18;
   class Turntable extends Editor {
     constructor(host){
       super(host);
@@ -390,6 +391,9 @@
       this.spot=0;
       this.head=.125;
       this.running=false;
+      this.ramp=null;
+      this.brakeMs=240;
+      this.returnMs=360;
       this.wheel=el("wheel");
       this.cycles=new WeakMap();
       this.bind();
@@ -439,12 +443,17 @@
     bind(){
       for(const name of ["reference","fan","voices"])action(name,()=>this.preset(name));
       action("play",()=>this.toggle());
-      action("reverse",()=>{
-        this.freeze();
-        this.dir*=-1;
-        this.transport();
-        this.sound();
-      });
+      action("reverse",()=>this.speed(this.rpm,-this.dir));
+      for(const key of ["brake","return"]){
+        const update=n=>{
+          this[key+"Ms"]=Math.round(n);
+          set(key,this[key+"Ms"]);
+          set(key+"-slider",this[key+"Ms"]);
+        };
+        update(this[key+"Ms"]);
+        input(key,update);
+        el(key+"-slider").oninput=e=>update(+e.target.value);
+      }
       action("original",()=>this.speed(60*this.lane.voice.rate/this.lane.voice.gray.length));
       action("reduce",()=>this.edit(()=>{
         this.lane.voice=G.fitVoice(this.reader,parseInt(el("dpi").value),BarcoderOptics.resample);
@@ -562,7 +571,7 @@
         const p=this.position(e,this.wheel.getBoundingClientRect());
         if(this.grip)this.scrub(p);
         const tap=this.grip&&!this.running&&!this.grip.moved&&!this.grip.switched&&p.time-this.grip.start.time<220;
-        this.endPointer();
+        this.endPointer(false,p.time);
         if(tap)this.pick(p);
       };
       this.wheel.onpointercancel=this.wheel.onlostpointercapture=e=>{
@@ -644,15 +653,18 @@
       this.select(i);
     }
     beginScratch(p){
-      this.freeze();
-      this.silence();
+      const now=this.clock,speed=this.liveRPM(now);
+      this.freeze(now);
       const grip=this.grip={start:p,prev:p,position:this.rotation,rpm:0,last:0};
+      if(this.running){
+        this.ramp=G.spinRamp(this.rotation,now,speed,0,this.rpm,this.brakeMs,Math.hypot(p.x,p.y));
+      }
       this.wheel.dataset.grip="";
       // Unlock within the pointer gesture, including the first touch on iOS.
       root.__barcoderUnlock().then(()=>{
-        if(this.grip===grip&&!grip.needle)this.connectNeedle();
+        if(this.grip===grip&&!this.ramp&&!grip.needle)this.connectNeedle();
       }).catch(()=>this.host.notice(t("error")));
-      this.connectNeedle();
+      this.sound();
       if(!this.running)this.animate();
     }
     connectNeedle(){
@@ -666,7 +678,7 @@
       if(this.gap||!player.ready||!player.enabled)return;
       const read=G.circularReader(this.loopBuffer(1).getChannelData(0));
       g.needle=new BarcoderOptics.Needle(player.ctx,player.master,read,
-        {x:g.position-this.head,y:0,time:g.prev.time},{gain:1,highpass:18,lookahead:.018});
+        {x:g.position-this.head,y:0,time:g.prev.time},{gain:1,highpass:18,lookahead:scratchLeadMs/1000});
       g.needle.end=tail;
     }
     scrub(p){
@@ -674,6 +686,20 @@
       if(!g.moved){
         if(Math.hypot(p.x-g.start.x,p.y-g.start.y)*p.width<2)return;
         g.moved=true;
+        if(this.ramp){
+          // An intentional drag grips the record. Spend only the needle's
+          // existing audio lookahead on the last slip under the finger.
+          const now=this.clock,speed=this.ramp.speed(now);
+          this.freeze(now);
+          if(speed){
+            this.ramp=G.spinRamp(this.rotation,now,speed,0,Math.abs(speed),scratchLeadMs,.35);
+            this.sound();
+            this.freeze(this.ramp.end);
+          }
+          g.position=this.rotation;
+          g.prev={...g.prev,time:Math.max(g.prev.time,p.time-1000/60)};
+          this.connectNeedle();
+        }
       }
       const delta=G.scratchStep(g.prev,p),dt=p.time-g.prev.time;
       if(delta&&this.gap)this.select(this.index,true);
@@ -684,27 +710,36 @@
       g.position+=delta;
       this.rotation=mod(g.position);
       g.needle?.move({x:g.position-this.head,y:0,time:p.time});
-      const now=performance.now();
       const rpm=60000*delta/(dt>85?1000/60:Math.max(dt,1));
-      // Only the numeric readout is smoothed. Audio follows the actual path.
-      const blend=now-g.last>75||g.rpm*rpm<=0?1:1-Math.exp(-Math.max(dt,1)/28);
+      // Estimate momentum for release, never smooth the actual scratch path.
+      const blend=p.time-g.last>75||g.rpm*rpm<=0?1:1-Math.exp(-Math.max(dt,1)/28);
       g.rpm+=(rpm-g.rpm)*blend;
-      g.last=now;
+      g.last=p.time;
     }
-    endPointer(cancel=false){
+    handRPM(time){
+      const g=this.grip;
+      // A stationary hand absorbs momentum. A pause before lifting must
+      // not fling the disc at the speed of an earlier stroke.
+      return clamp(g.rpm,-3600,3600)*clamp((75-(time-g.last))/55,0,1);
+    }
+    endPointer(cancel=false,time=performance.now()){
       const id=this.pointer;
       this.pointer=null;
       this.second=null;
       if(id!=null&&this.wheel.hasPointerCapture(id))this.wheel.releasePointerCapture(id);
       const g=this.grip;
       if(!g)return;
+      const now=this.clock;
+      const speed=this.ramp?this.ramp.speed(now):this.handRPM(time);
+      if(this.ramp)this.freeze(now);
       this.grip=null;
       delete this.wheel.dataset.grip;
       g.needle?.stop(cancel);
       if(this.running){
         // Let the final few milliseconds of hand motion reach the speaker
         // before resuming the motor at the exact release angle.
-        this.since=Math.max(this.host.bass.player.ctx.currentTime,cancel?0:g.needle?.end||0);
+        this.since=Math.max(now,cancel?0:g.needle?.end||0);
+        if(!cancel)this.ramp=G.spinRamp(this.rotation,this.since,speed,this.dir*this.rpm,this.rpm,this.returnMs);
         this.sound();
       }else cancelAnimationFrame(this.frame);
       this.transport();
@@ -723,20 +758,35 @@
     }
     // Unwrapped time is measured on the audio clock. Rebase before changing
     // direction or RPM, never by counting animation frames.
-    turn(){
+    get clock(){return this.host.bass.player.ctx?.currentTime||0;}
+    liveRPM(now=this.clock){
+      if(this.ramp)return this.ramp.speed(now);
+      return this.grip?this.handRPM(performance.now()):this.dir*this.rpm;
+    }
+    turn(now=this.clock){
+      if(this.ramp)return mod(this.ramp.angle(now));
       if(!this.running||this.grip)return this.rotation;
-      return mod(this.rotation+Math.max(0,this.host.bass.player.ctx.currentTime-this.since)*this.dir*this.rpm/60);
+      return mod(this.rotation+Math.max(0,now-this.since)*this.dir*this.rpm/60);
     }
-    freeze(){
+    freeze(now=this.clock){
       if(!this.running)return;
-      this.rotation=this.turn();
-      this.since=this.host.bass.player.ctx.currentTime;
+      this.rotation=this.turn(now);
+      this.since=now;
+      this.ramp=null;
     }
-    speed(n){
-      this.freeze();
+    speed(n,dir=this.dir){
+      const now=this.clock,speed=this.liveRPM(now);
+      const returning=!this.grip&&this.ramp&&now<this.ramp.end;
+      const reversed=dir!==this.dir;
+      if(!this.grip)this.freeze(Math.max(now,this.since||0));
+      this.dir=dir;
       this.rpm=clamp(n,.1,3600);
+      if(returning)this.ramp=G.spinRamp(this.rotation,this.since,speed,dir*this.rpm,this.rpm,this.returnMs);
       this.transport();
-      if(this.node)this.node.src.playbackRate.value=this.node.src.buffer.duration*this.rpm/60;
+      if(this.running&&!this.grip){
+        if(returning||reversed)this.sound();
+        else if(this.node)this.node.src.playbackRate.value=this.node.src.buffer.duration*this.rpm/60;
+      }
       if(this.running)this.blurred=this.movingImage();
     }
     async toggle(){
@@ -766,10 +816,13 @@
     }
     silence(){
       if(!this.node)return;
-      const {src,gain}=this.node;
-      const now=src.context.currentTime;
+      const {src,slip,gain}=this.node;
+      const now=gain.context.currentTime;
+      gain.gain.cancelScheduledValues(now);
       gain.gain.setTargetAtTime(0,now,.002);
-      src.stop(now+.018);
+      // Also cancel the loop queued to start at the end of a return.
+      src?.stop(now+.018);
+      slip?.stop(now+.018);
       this.node=null;
     }
     loopBuffer(dir){
@@ -791,21 +844,63 @@
     }
     sound(){
       const player=this.host.bass.player;
-      this.silence();
-      if(this.grip)return this.connectNeedle();
-      if(!this.running||this.gap||!player.enabled)return;
-      const ctx=player.ctx,buf=this.loopBuffer(this.dir);
-      const at=Math.max(ctx.currentTime,this.since);
-      const src=ctx.createBufferSource(),gain=ctx.createGain(),hp=ctx.createBiquadFilter();
+      if(this.grip&&!this.ramp){
+        this.silence();
+        return this.connectNeedle();
+      }
+      if(!this.running||this.gap||!player.enabled)return this.silence();
+      const ctx=player.ctx,dir=this.dir,buf=this.loopBuffer(dir);
+      const at=Math.max(ctx.currentTime,this.since),ramp=this.ramp;
+      const frames=ramp?Math.max(0,Math.round((ramp.end-at)*ctx.sampleRate)):0;
+      if(this.grip&&!frames)return this.silence();
+      const gain=ctx.createGain(),hp=ctx.createBiquadFilter();
       hp.type="highpass";hp.frequency.value=18;hp.Q.value=-3;
-      src.buffer=buf;src.loop=true;
-      src.playbackRate.value=buf.duration*this.rpm/60;
       gain.gain.value=0;
-      src.connect(hp).connect(gain).connect(player.master);
-      src.onended=()=>{src.disconnect();hp.disconnect();gain.disconnect();};
-      gain.gain.setTargetAtTime(1,at,.002);
-      src.start(at,mod((this.turn()-this.head)*this.dir)*buf.duration);
-      this.node={src,gain};
+      const node={gain};
+      if(frames){
+        // Read the full original ring at each audio sample, including the
+        // sign change on a backspin. No frame timers or stepped rate updates.
+        const read=G.circularReader(buf.getChannelData(0));
+        const slip=node.slip=ctx.createBufferSource();
+        const clip=ctx.createBuffer(1,frames,ctx.sampleRate),data=clip.getChannelData(0);
+        for(let i=0;i<frames;i++){
+          data[i]=read((ramp.angle(at+i/ctx.sampleRate)-this.head)*dir);
+        }
+        slip.buffer=clip;
+        slip.connect(hp);
+      }
+      if(!this.grip){
+        const src=node.src=ctx.createBufferSource();
+        src.buffer=buf;src.loop=true;
+        src.playbackRate.value=buf.duration*this.rpm/60;
+        src.connect(hp);
+      }
+      // A long ramp can take several audio blocks to prepare on a phone.
+      // Keep the previous sound until ready, then skip elapsed samples so
+      // the new buffer ends at the exact handoff to the steady loop.
+      this.silence();
+      hp.connect(gain).connect(player.master);
+      const start=Math.max(at,ctx.currentTime),join=at+frames/ctx.sampleRate;
+      if(start<join){
+        node.slip.start(start,start-at);
+      }else if(node.slip){
+        node.slip.disconnect();
+        node.slip=null;
+      }
+      if(node.src){
+        const steady=Math.max(start,join);
+        node.src.start(steady,mod((this.turn(steady)-this.head)*dir)*buf.duration);
+      }
+      const last=node.src||node.slip;
+      const cleanup=()=>{
+        node.src?.disconnect();node.slip?.disconnect();hp.disconnect();gain.disconnect();
+        if(this.node===node)this.node=null;
+      };
+      if(!last)return cleanup();
+      this.node=node;
+      last.onended=cleanup;
+      gain.gain.setTargetAtTime(1,start,.002);
+      if(this.grip)gain.gain.setTargetAtTime(0,Math.max(start,join-.006),.001);
     }
     animate(){
       if(!this.running&&!this.grip)return;
@@ -816,20 +911,23 @@
       // Reuse the sampled artwork. Only high-frequency regular rings need
       // motion averaging, even when changing RPM continuously.
       const n=this.image.width;
-      const blurred=this.rings.filter(r=>!r.voice&&r.count*this.rpm>360);
-      if(!blurred.length)return this.image;
+      if(!this.rings.some(r=>!r.voice&&r.count*this.rpm>360))return this.image;
       this.motion ||= canvas(n,n);
       const ctx=this.motion.getContext("2d");
       ctx.clearRect(0,0,n,n);ctx.drawImage(this.image,0,0);
+      this.averageRings(ctx,n,this.rpm);
+      return this.motion;
+    }
+    averageRings(ctx,n,rpm){
       const scale=n/this.d.size;
-      for(const r of blurred){
+      for(const r of this.rings){
+        if(r.voice||r.count*rpm<=360)continue;
         const gray=Math.round(255*(1-r.duty));
-        const alpha=clamp((r.count*this.rpm/60-6)/16,0,1);
+        const alpha=clamp((r.count*rpm/60-6)/16,0,1);
         ctx.beginPath();ctx.arc(n/2,n/2,r.mid*scale,0,tau);
         ctx.lineWidth=r.height*scale+1;
         ctx.strokeStyle="rgba("+gray+","+gray+","+gray+","+alpha+")";ctx.stroke();
       }
-      return this.motion;
     }
     render(){
       const n=1400,c=canvas(n,n),ctx=c.getContext("2d"),scale=n/this.d.size;
@@ -871,12 +969,19 @@
       }
       return c;
     }
-    drawPlatter(angle,r){
+    drawPlatter(angle,r,speed){
       const c=this.wheel,ctx=c.getContext("2d"),n=c.width;
       ctx.clearRect(0,0,n,n);
       ctx.save();ctx.translate(n/2,n/2);
       ctx.save();ctx.rotate(tau*angle);
-      ctx.drawImage(this.running&&!this.grip?this.blurred:this.image,-n/2,-n/2);
+      ctx.drawImage(this.running&&!this.grip&&!this.ramp?this.blurred:this.image,-n/2,-n/2);
+      if(this.ramp){
+        // The rings are concentric. Overlay just their instantaneous
+        // anti-flicker strokes without rebuilding the large disc texture.
+        ctx.save();ctx.translate(-n/2,-n/2);
+        this.averageRings(ctx,n,Math.abs(speed));
+        ctx.restore();
+      }
       ctx.fillStyle="#151515";
       ctx.fillRect(-3,-n/2,6,22);
       ctx.restore();
@@ -900,21 +1005,22 @@
       }
     }
     draw(){
-      const angle=this.turn(),r=this.reader,g=this.grip;
+      const now=this.clock,ramp=this.ramp,g=this.grip,r=this.reader;
+      const angle=this.turn(now),speed=this.liveRPM(now);
+      if(ramp&&!g&&now>=ramp.end)this.freeze(now);
       // Reuse the pixels only for a stationary hand. Every new position is
       // drawn directly at the original 1400 x 1400 resolution.
-      if(!g||g.painted!==g.prev||g.reader!==r||g.tip!==this.tip){
-        this.drawPlatter(angle,r);
-        if(g){g.painted=g.prev;g.reader=r;g.tip=this.tip;}
+      if(!g||g.angle!==angle||g.painted!==g.prev||g.reader!==r||g.tip!==this.tip){
+        this.drawPlatter(angle,r,speed);
+        if(g){g.painted=g.prev;g.angle=angle;g.reader=r;g.tip=this.tip;}
       }
-      if(g){
-        if(performance.now()-g.last>75)g.rpm=0;
-        this.readout(g.rpm);
-      }
+      if(g||ramp)this.readout(speed);
       const p=el("wave"),w=p.getContext("2d");
       w.clearRect(0,0,p.width,p.height);
       w.beginPath();w.strokeStyle="#161616";w.lineWidth=2;
-      const live=this.grip?this.grip.needle:this.running&&this.node;
+      // A held, braked platter has finished its sound buffer. Keep showing
+      // the silent meter until release instead of the printed ring preview.
+      const live=g?.needle||this.running&&(this.node||g&&ramp);
       if(live){
         const meter=this.host.bass.player.meter;
         this.signal ||= new Float32Array(meter.fftSize);
@@ -935,11 +1041,12 @@
       el("play").firstChild.dataset.press=this.running?"stop":"start";
       el("play").firstChild.textContent=t(this.running?"stop":"start");
       el("play").setAttribute("aria-pressed",String(this.running));
-      this.readout(this.grip?this.grip.rpm:this.dir*this.rpm);
+      this.readout(this.liveRPM());
     }
     readout(speed){
       const rpm=Math.abs(speed);
-      put("speed-read",(speed===0?"":speed>0?"↻ ":"↺ ")+ +rpm.toFixed(this.grip?1:2));
+      const shown=+rpm.toFixed(this.grip||this.ramp?1:2);
+      put("speed-read",(!shown?"":speed>0?"↻ ":"↺ ")+shown);
       const r=this.reader;
       put("tone",this.gap?t("gap"):r.voice?
         (rpm*r.voice.gray.length/(60*r.voice.rate)).toFixed(2)+" ×":

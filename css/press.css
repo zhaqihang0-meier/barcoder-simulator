@@ -113,6 +113,7 @@ p.p-note {margin:9px 0}
 #p-wheel[data-grip]~.bottom {color:#c92318}
 .p-gesture {margin-top:8px;column-gap:14px}
 .p-gesture .p-note {margin:0;flex:1 1 200px}
+.p-inertia input[type=range] {height:32px;touch-action:pan-y}
 #workshop .p-gesture .btn {font-size:13px;padding:6px 12px}
 .p-transport {gap:10px;padding-block:17px;border-bottom:1px solid var(--line)}
 .p-transport>span {font:13px var(--mono)}
@@ -121,11 +122,11 @@ p.p-note {margin:9px 0}
 .p-transport input[type=range] {margin:0 8px;flex:1}
 #workshop #p-play {min-width:100px}
 #p-play[aria-pressed=true] {background:#c92318;border-color:#c92318}
-.p-readout {margin-top:12px;min-height:42px;gap:16px}
-.p-readout output {font-size:clamp(18px,2vw,30px);letter-spacing:-.02em;white-space:nowrap}
+.p-readout {display:grid;grid-template-columns:minmax(102px,1fr) minmax(0,1fr) auto;margin-top:12px;min-height:42px;gap:16px}
+.p-readout output {font-size:clamp(18px,2vw,30px);letter-spacing:-.02em;white-space:nowrap;font-variant-numeric:tabular-nums}
 .p-readout label {font-size:12px;color:#666;white-space:nowrap}
 #p-volume {width:85px}
-#p-wave {width:33%;min-width:0;height:38px}
+#p-wave {width:100%;min-width:0;height:38px}
 @media(max-width:1200px){
   .bass-play-mode {gap:14px}
   .play-mode-option {font-size:13px;letter-spacing:0}

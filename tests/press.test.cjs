@@ -3,6 +3,42 @@ const assert=require("node:assert/strict");
 const G=require("../js/press-core.js");
 const {resample,trace}=require("../js/optics.js");
 
+test("Platter speed and the derivative of disc position agree through braking and reverse release",()=>{
+  const brake=G.spinRamp(.83,4,300,0,300,240,.35);
+  assert.equal(brake.angle(3),.83);
+  assert.equal(brake.speed(3),300);
+  assert.equal(brake.speed(5),0);
+  assert.equal(brake.angle(5),brake.angle(6));
+  assert.ok(brake.angle(5)>1,"the unwrapped angle continues across noon");
+  assert.equal(brake.end,4.24);
+  const reverse=G.spinRamp(-2,3,-180,300,300,360);
+  assert.ok(reverse.angle(3.025)<-2);
+  assert.equal(reverse.speed(4),300);
+  assert.ok(Math.abs(reverse.angle(5)-reverse.angle(4)-5)<1e-10);
+  for(const m of [brake,reverse,G.spinRamp(.2,0,-500,-300,300,360)]) {
+    const direction=Math.sign(m.speed(m.end+1)-m.speed(m.start));
+    for(let t=m.start+.001;t<m.end;t+=.001) {
+      const speed=(m.angle(t+1e-6)-m.angle(t-1e-6))*30e6;
+      assert.ok(Math.abs(speed-m.speed(t))<.001);
+      assert.ok((m.speed(t)-m.speed(t-.001))*direction>=0);
+    }
+  }
+});
+
+test("A touch near the edge brakes faster and a re-grip starts at the actual speed",()=>{
+  const inner=G.spinRamp(.3,0,300,0,300,240,.2);
+  const outer=G.spinRamp(.3,0,300,0,300,240,.47);
+  assert.ok(inner.end>outer.end&&inner.angle(1)>outer.angle(1));
+  const t=.09,back=G.spinRamp(outer.angle(t),t,outer.speed(t),300,300,360);
+  assert.equal(back.angle(t),outer.angle(t));
+  assert.equal(back.speed(t),outer.speed(t));
+  const grab=G.spinRamp(back.angle(.13),.13,back.speed(.13),0,300,240,.47);
+  assert.equal(grab.angle(.13),back.angle(.13));
+  assert.ok(grab.end-.13<outer.end);
+  assert.equal(G.spinRamp(0,0,300,0,300,0,.35),null);
+  assert.equal(G.spinRamp(0,0,300,300,300,360),null);
+});
+
 test("At twice the hand speed the same time interval crosses twice as many bars",()=>{
   const reader=G.circularReader(G.revolution(G.layout(G.disc())[9],1));
   const cycles=turns=>{
