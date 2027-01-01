@@ -52,7 +52,9 @@ async function render(browser,source,mode,rate){
           d.scrub(point(.91+(i<=24?i:48-i)/32,time));
           if(i===5||i===29){d.draw();pixels.push(await frame());}
         }
-        d.endPointer();
+        // Finish with a stationary hand so both versions render the same
+        // gesture. A moving release adds a new tail tested in scratch.cjs.
+        d.endPointer(false,time+100);
       }else{
         if(mode==="reverse")d.dir=-1;
         await d.toggle();

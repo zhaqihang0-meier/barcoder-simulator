@@ -16,7 +16,9 @@ The UI is available in **简体中文 / 繁體中文 / English / Español / 日�
 
 ## [Canvas](https://zhaqihang0-meier.github.io/barcoder-simulator/#sheet) and [Turntable](https://zhaqihang0-meier.github.io/barcoder-simulator/#disc)
 
-Drag the platter to scratch with the mouse or a finger. With the motor running, tap to slow the disc or hold to brake. The rim gives you more leverage. Flick backwards and release to hear the disc run in reverse, slow down and regain motor speed. With the motor off, motion stops with your hand.
+With the motor off, flick the platter in either direction and release while moving. The faster the flick, the longer it spins. Touch it again to stop or throw it the other way. Under **Scratch inertia**, adjust **Free spin damping** even while the disc is moving. The default is 40%. At 0% only the base friction remains. At 100% the disc stops on release.
+
+With the motor running, tap to slow the disc or hold to brake. The rim gives you more leverage. Flick backwards and release to hear the disc run in reverse, slow down and regain motor speed.
 
 Open **Scratch inertia** to change the brake and return times. The defaults simulate a 240 ms stop at 70% of the radius and a 360 ms return from rest. Set either time to zero for an instant response. The deck shows live RPM while the controls keep the target speed.
 

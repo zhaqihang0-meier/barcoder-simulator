@@ -47,9 +47,10 @@ stop|停止|停止|Stop|Parar|停止
 rev|反转|反轉|Reverse|Invertir|逆回転
 rpm|转速|轉速|Speed|Velocidad|回転数
 inertia|搓碟惯性|搓碟慣性|Scratch inertia|Inercia del plato|スクラッチの慣性
+damping|自由滑行阻尼|自由滑行阻尼|Free spin damping|Fricción del giro libre|空転時の抵抗
 brake|按住减速|按住減速|Touch brake|Frenado|押したときの減速
 return|松手回速|放手回速|Motor return|Recuperación|離したときの加速
-inertiaHint|转动时按住外圈刹停更快。松手后从当前速度回到设定转速。设为 0 可关闭对应的惯性。|轉動時按住外圈煞停更快。放手後從目前速度回到設定轉速。設為 0 可關閉對應的慣性。|Hold near the rim for a quicker stop. Release to return to the set speed. Set either time to 0 for an instant response.|Presiona cerca del borde para frenar antes. Suelta para volver a la velocidad fijada. Ajusta cada tiempo a 0 para una respuesta inmediata.|外側を押さえるほど早く止まります。離すと設定速度に戻ります。各時間を 0 にすると瞬時に切り替わります。
+inertiaHint|阻尼越低，松手后滑行越久。调到 100% 即可松手停盘。减速和回速时间仅在电机开启时生效。|阻尼越低，放手後滑行越久。調到 100% 即可放手停盤。減速和回速時間僅在馬達啟動時生效。|Lower damping gives a longer free spin. At 100% the disc stops on release. Brake and return times apply with the motor on.|Con menos fricción, el disco gira más tiempo. Al 100% se para al soltarlo. Los tiempos se aplican con el motor encendido.|抵抗を下げるほど長く回ります。100% では手を離すと止まります。減速と加速の時間はモーター作動時に適用されます。
 reference|十环原型|十環原型|Ten rings|Diez anillos|10リング
 fan|风扇琴|風扇琴|Fan harp|Arpa|扇風琴
 voices|语音唱片|語音唱片|Voice disc|Voces|音声盤
@@ -67,12 +68,12 @@ length|黑弧长|黑弧長|Arc length|Arco|黒弧長
 width|径向宽度|徑向寬度|Band width|Ancho radial|リング幅
 phase|起始角度|起始角度|Start angle|Ángulo inicial|開始角度
 uniform|宽度与占比应用到全部环|寬度與占比套用到全部環|Apply width and ratio to all rings|Aplicar ancho y proporción a todos|幅と比率を全リングに適用
-point|启动后按住盘面逐渐刹停，来回拖动搓碟，松手后逐渐回速。在「搓碟惯性」中调节时间。拖动红点换环。|啟動後按住盤面逐漸煞停，來回拖動搓碟，放手後逐漸回速。在「搓碟慣性」中調整時間。拖曳紅點換環。|Hold the spinning disc to brake, drag to scratch and release to regain speed. Adjust both times under Scratch inertia. Drag the red dot to switch rings.|Mantén pulsado el disco en movimiento para frenarlo. Arrastra y suelta para recuperar la velocidad. Ajusta los tiempos en Inercia del plato. Mueve el punto rojo para cambiar de anillo.|回転中の盤を押さえると減速します。前後に回してスクラッチし、離すと元の速度に戻ります。「スクラッチの慣性」で時間を調整できます。赤い点を動かすとリングが切り替わります。
+point|直接甩动盘面，松手后自由滑行，再按住刹停。启动电机后，按住减速，松手回速。在「搓碟惯性」中调节阻尼和时间。拖动红点换环。|直接甩動盤面，放手後自由滑行，再按住煞停。啟動馬達後，按住減速，放手回速。在「搓碟慣性」中調整阻尼和時間。拖曳紅點換環。|Flick the disc to spin freely and touch it again to stop. With the motor running, hold to brake and release to regain speed. Adjust damping and timing under Scratch inertia. Drag the red dot to switch rings.|Impulsa el disco y vuelve a tocarlo para pararlo. Con el motor encendido, mantén para frenar y suelta para recuperar la velocidad. Ajusta la fricción y los tiempos en Inercia del plato. Mueve el punto rojo para cambiar de anillo.|盤を弾くと惰性で回り、もう一度押さえると止まります。モーター作動中は押さえると減速し、離すと元の速度に戻ります。「スクラッチの慣性」で抵抗や時間を調整できます。赤い点を動かすとリングが切り替わります。
 scratch|手动搓碟|手動搓碟|Scratch|Scratch|スクラッチ
 pick|换环|換環|Move head|Cambiar pista|リング選択
 keys|按环号旁的键换环。在盘面上滚动滚轮调速，上滚加速，下滚减速。|按環號旁的鍵換環。在盤面上滾動滾輪調速，上滾加速，下滾減速。|Use the keys to switch rings. Scroll up over the deck to speed up or down to slow down.|Usa las teclas para cambiar de anillo. Sobre el plato, gira la rueda hacia arriba para acelerar o hacia abajo para frenar.|番号の横のキーでリングを切り替えます。盤上でホイールを上に回すと加速、下に回すと減速します。
-hands|一手搓碟，另一只手点按或滑过环号换轨。|一手搓碟，另一隻手點按或滑過環號換軌。|Scratch with one hand and slide over the ring numbers with the other.|Gira con una mano y desliza la otra por los números.|片手で盤を回し、もう片方で番号をなぞって切り替えます。
-scratchHint|按住盘面来回转动，拖动红点换环。|按住盤面來回轉動，拖曳紅點換環。|Drag the platter back and forth. Move the red dot to switch rings.|Gira el disco. Mueve el punto rojo para cambiar de anillo.|盤を前後に回します。赤い点でリングを選べます。
+hands|甩动盘面，按住刹停。另一指滑过环号换轨。|甩動盤面，按住煞停。另一指滑過環號換軌。|Flick to spin, hold to brake. Slide another finger across the ring numbers.|Impulsa el disco y toca para frenar. Desliza otro dedo por los números.|盤を弾いて回し、押さえて止めます。もう片方の指で番号をなぞって切り替えます。
+scratchHint|甩动盘面，按住刹停。拖动红点换环。|甩動盤面，按住煞停。拖曳紅點換環。|Flick to spin, hold to brake. Drag the red dot to switch rings.|Impulsa el disco y toca para frenar. Mueve el punto rojo para cambiar de anillo.|盤を弾いて回し、押さえて止めます。赤い点でリングを選べます。
 pickHint|在盘面上滑动光点，启动后连续读码。|在盤面上滑動光點，啟動後連續讀碼。|Drag across rings and start the motor to scan.|Desliza el punto por los anillos e inicia el motor.|光点を動かし、回転を開始して読み取ります。
 set|盘面设置|盤面設定|Disc setup|Configurar disco|円盤設定
 source|环内容|環內容|Ring source|Contenido|リング内容
@@ -97,8 +98,8 @@ redo|重做|重做|Redo|Rehacer|やり直す`.split("\n").map(row=>{
   const button=(id,key,cls="btn btn-secondary")=>'<button type="button" class="'+cls+'" id="'+id+'">'+label(key)+'</button>';
   const field=(id,key,min,max,unit="",step=.1)=>'<label class="p-num"><span id="'+id+'-label" data-press="'+key+'"></span><span><input id="'+id+'" type="number" min="'+min+'" max="'+max+'" step="'+step+'"><small>'+unit+'</small></span></label>';
   const mm=(id,key,min=.1,max=1200)=>field(id,key,min,max,"mm");
-  const timing=key=>'<div>'+field("p-"+key,key,0,1200,"ms",1)+
-    '<input type="range" id="p-'+key+'-slider" min="0" max="1200" aria-labelledby="p-'+key+'-label"></div>';
+  const slider=(key,max=1200,unit="ms")=>'<div>'+field("p-"+key,key,0,max,unit,1)+
+    '<input type="range" id="p-'+key+'-slider" min="0" max="'+max+'" aria-labelledby="p-'+key+'-label"></div>';
   const check=(id,key,on=true)=>'<label class="p-check"><input id="'+id+'" type="checkbox" '+(on?"checked":"")+'>'+label(key)+'</label>';
   const options=keys=>keys.map(k=>'<option data-press="'+k+'" value="'+k+'"></option>').join("");
   const voices='<option>Hello</option><option value="ILoveYou">I Love You</option><option value="ThankYou">Thank You</option>';
@@ -220,7 +221,7 @@ redo|重做|重做|Redo|Rehacer|やり直す`.split("\n").map(row=>{
           <label class="p-select">${label("rpm")}<select id="p-speeds"><option value="33.3333333333">33⅓ RPM</option>${[45,78,90,300,600,1200,1500,1800,3000,3600].map(n=>'<option value="'+n+'">'+n+' RPM</option>').join("")}${options(["custom"])}</select></label>
         </div>
         <details class="advanced p-inertia"><summary data-press="inertia"></summary>
-          <div class="p-fields">${timing("brake")}${timing("return")}</div>
+          <div class="p-fields">${slider("damping",100,"%")}${slider("brake")}${slider("return")}</div>
           <p class="p-note" data-press="inertiaHint"></p>
         </details>
         <details class="advanced"><summary data-press="set"></summary>

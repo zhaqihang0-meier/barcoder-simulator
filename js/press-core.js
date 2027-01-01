@@ -129,6 +129,30 @@
       }
     };
   }
+
+  // A free platter has both bearing friction and speed-dependent drag.
+  // Integrate d|rpm|/dt = -k * (|rpm| + friction) only until rest. This
+  // leaves a finite stopping distance even at the lightest setting.
+  function freeSpin(angle,start,from,damping) {
+    if(!from||damping>=100)return null;
+    const k=.18+.63*damping/(100-damping),friction=60;
+    const sign=Math.sign(from),initial=Math.abs(from);
+    const duration=Math.log1p(initial/friction)/k,end=start+duration;
+    if(duration<.001)return null;
+    return {
+      start,end,
+      speed(time){
+        if(time<=start)return from;
+        if(time>=end)return 0;
+        return sign*Math.max(0,(initial+friction)*Math.exp(-k*(time-start))-friction);
+      },
+      angle(time){
+        const t=clamp(time-start,0,duration);
+        const travel=-(initial+friction)*Math.expm1(-k*t)/k-friction*t;
+        return angle+sign*travel/60;
+      }
+    };
+  }
   function circularReader(pcm) {
     return turns=>{
       const p=mod(turns)*pcm.length;
@@ -230,7 +254,7 @@
     return a.nx*a.ny<=b.nx*b.ny?a:b;
   }
   const api={tau,mod,clamp,fmt,ring,disc,validate,layout,hit,level,revolution,fitVoice,capacity,
-    scratchStep,spinRamp,circularReader,ringKeys,keyRing,
+    scratchStep,spinRamp,freeSpin,circularReader,ringKeys,keyRing,
     paths,discArt,svg,transform,sheetArt,bounds,printSize,tiles};
   if(typeof module!=="undefined")module.exports=api;
   else root.PressCore=api;

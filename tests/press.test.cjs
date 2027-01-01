@@ -3,6 +3,37 @@ const assert=require("node:assert/strict");
 const G=require("../js/press-core.js");
 const {resample,trace}=require("../js/optics.js");
 
+test("Free spin loses speed without reversing, carries a fast throw farther and always stops",()=>{
+  const slow=G.freeSpin(.95,2,60,40),fast=G.freeSpin(.95,2,180,40);
+  const reverse=G.freeSpin(.95,2,-180,40);
+  assert.ok(slow.end<fast.end && slow.angle(100)<fast.angle(100));
+  assert.equal(reverse.end,fast.end);
+  assert.equal(reverse.angle(1),.95);
+  assert.equal(reverse.speed(2),-180);
+  for(let t=2.01;t<fast.end;t+=.01){
+    assert.ok(fast.speed(t)>0&&fast.speed(t)<fast.speed(t-.01));
+    assert.equal(fast.speed(t),-reverse.speed(t));
+    assert.ok(Math.abs(fast.angle(t)+reverse.angle(t)-1.9)<1e-10);
+    const rpm=(fast.angle(t+1e-6)-fast.angle(t-1e-6))*30e6;
+    assert.ok(Math.abs(rpm-fast.speed(t))<.001);
+  }
+  assert.equal(reverse.speed(reverse.end),0);
+  assert.equal(fast.angle(fast.end),fast.angle(100));
+  assert.ok(fast.angle(100)>2 && reverse.angle(100)<0);
+});
+
+test("Live damping changes preserve the groove and speed, with zero drag setting still settling",()=>{
+  const light=G.freeSpin(.1,0,-120,0);
+  assert.ok(Number.isFinite(light.end));
+  const angle=light.angle(.25),rpm=light.speed(.25);
+  const heavy=G.freeSpin(angle,.25,rpm,80);
+  assert.equal(heavy.angle(.25),angle);
+  assert.equal(heavy.speed(.25),rpm);
+  assert.ok(heavy.end<light.end&&heavy.angle(100)>light.angle(100));
+  assert.equal(G.freeSpin(0,0,200,100),null);
+  assert.equal(G.freeSpin(0,0,0,20),null);
+});
+
 test("Platter speed and the derivative of disc position agree through braking and reverse release",()=>{
   const brake=G.spinRamp(.83,4,300,0,300,240,.35);
   assert.equal(brake.angle(3),.83);

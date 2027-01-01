@@ -114,6 +114,8 @@ p.p-note {margin:9px 0}
 .p-gesture {margin-top:8px;column-gap:14px}
 .p-gesture .p-note {margin:0;flex:1 1 200px}
 .p-inertia input[type=range] {height:32px;touch-action:pan-y}
+.p-inertia .p-fields>div:first-child {grid-column:1/-1}
+.p-inertia .p-fields>div:first-child .p-num {grid-template-columns:1fr 90px;align-items:center}
 #workshop .p-gesture .btn {font-size:13px;padding:6px 12px}
 .p-transport {gap:10px;padding-block:17px;border-bottom:1px solid var(--line)}
 .p-transport>span {font:13px var(--mono)}

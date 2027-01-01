@@ -48,6 +48,97 @@ async function prepare(b,mobile){
 async function shot(page,name){
   if(out)await page.screenshot({path:path.join(out,name+".png"),scale:"css"});
 }
+async function freeSpin(b){
+  const p=await prepare(b,false);
+  const box=await p.locator("#p-wheel").boundingBox();
+  const move=async t=>{const a=point(box,t);await p.mouse.move(a.x,a.y);};
+  const fling=async sign=>{
+    await move(.7);
+    await p.mouse.down();
+    for(let i=1;i<=6;i++){
+      await p.waitForTimeout(12);
+      await move(.7+i*.045*sign);
+    }
+    await p.mouse.up();
+  };
+  await p.click(".p-inertia summary");
+  assert.equal(await p.inputValue("#p-damping"),"40");
+  await p.press("#p-damping-slider","Home");
+  assert.equal(await p.inputValue("#p-damping"),"0");
+  await fling(1);
+  assert.ok(await p.evaluate(()=>deck.coasting&&!deck.running&&deck.liveRPM()>0));
+  assert.equal(await p.getAttribute("#p-play","aria-pressed"),"false");
+  // Verify that the next audio blocks continue through the same marks, at
+  // full sample rate, and with no gaps between their absolute start times.
+  await p.waitForFunction(()=>slips.length>=4 && deck.clock>slips[2].time);
+  assert.ok(await p.evaluate(()=>{
+    const r=deck.ramp,rate=meter.context.sampleRate;
+    const read=PressCore.circularReader(deck.loopBuffer(1).getChannelData(0));
+    const data=new Float32Array(meter.fftSize);
+    meter.getFloatTimeDomainData(data);
+    return data.some(x=>Math.abs(x)>.01) && !motors.length &&
+      slips.every(({source,time,offset},i)=>{
+        const b=source.buffer,first=time-offset,prev=slips[i-1];
+        if(prev&&Math.abs(prev.time-prev.offset+prev.source.buffer.duration-first)>1e-7)return false;
+        return b.sampleRate===rate && [0,17,b.length-1].every(j=>
+          Math.abs(b.getChannelData(0)[j]-read(r.angle(first+j/rate)-deck.head))<1e-5);
+      });
+  }));
+  const end=await p.evaluate(()=>deck.ramp.end);
+  await p.keyboard.press("r");
+  assert.equal(await p.textContent("#p-ring-read"),"09");
+  await p.mouse.wheel(0,100);
+  await p.waitForFunction(()=>deck.rpm<300);
+  assert.equal(await p.evaluate(()=>deck.ramp.end),end);
+  const change=await p.evaluate(()=>{
+    const old=deck.ramp,slider=document.querySelector("#p-damping-slider");
+    slider.value="78";slider.dispatchEvent(new Event("input"));
+    const m=deck.ramp;
+    return [m.end<old.end,m.speed(m.start)===old.speed(m.start),
+      Math.abs(m.angle(m.start)-PressCore.mod(old.angle(m.start)))<1e-8,PressCore.mod(m.angle(m.end))];
+  });
+  assert.deepEqual(change.slice(0,3),[true,true,true]);
+  assert.equal(await p.inputValue("#p-damping"),"78");
+  await p.waitForFunction(()=>!deck.ramp&&!deck.node);
+  assert.equal(await p.textContent("#p-speed-read"),"0");
+  assert.ok(await p.evaluate(stop=>Math.abs(deck.turn()-stop)<1e-8&&deck.liveRPM()===0,change[3]));
+  await p.press("#p-damping-slider","Home");
+  await fling(-1);
+  assert.ok(await p.evaluate(()=>deck.liveRPM()<0));
+  await move(.51);
+  await p.mouse.down();
+  const held=await p.evaluate(()=>deck.turn());
+  await p.mouse.up();
+  await p.waitForTimeout(400);
+  assert.equal(await p.textContent("#p-ring-read"),"09","braking is not tap-to-pick");
+  assert.ok(await p.evaluate(held=>{
+    const data=new Float32Array(meter.fftSize);meter.getFloatTimeDomainData(data);
+    return deck.turn()===held&&!deck.ramp&&!deck.node&&data.every(v=>Math.abs(v)<.001);
+  },held));
+  await p.press("#p-damping-slider","End");
+  await fling(1);
+  assert.ok(await p.evaluate(()=>!deck.ramp&&!deck.node&&deck.liveRPM()===0));
+  await p.press("#p-damping-slider","Home");
+  await fling(-1);
+  await p.click("#p-play");
+  assert.ok(await p.evaluate(()=>deck.running&&deck.ramp.speed(deck.ramp.start)<0&&deck.node.src.loop));
+  await p.keyboard.press("Escape");
+  await fling(1);
+  await p.keyboard.press("Escape");
+  assert.ok(await p.evaluate(()=>!deck.ramp&&!deck.grip&&!deck.running&&!deck.node));
+  // A subpixel wobble on lift must not reverse an otherwise steady flick.
+  const launch=await p.evaluate(()=>{
+    const pt=(turn,time)=>({x:.35*Math.sin(turn*2*Math.PI),y:-.35*Math.cos(turn*2*Math.PI),time,width:400});
+    deck.beginScratch(pt(0,100));
+    for(let i=1;i<=4;i++)deck.scrub(pt(i*.032,100+i*16));
+    deck.scrub(pt(.1278,165));
+    deck.endPointer(false,165);
+    return deck.liveRPM();
+  });
+  assert.ok(Math.abs(launch-120)<.01,"release speed after finger wobble: "+launch);
+  await p.close();
+  console.log("Free spin, seamless audio, damping, natural stop, catching, motor pickup and Escape OK");
+}
 async function inertia(b){
   const p=await prepare(b,false);
   await p.click(".p-inertia summary");
@@ -243,7 +334,28 @@ async function mobile(b){
   await send("touchCancel");
   await p.waitForFunction(()=>!document.querySelector("#p-wheel[data-grip]"));
   assert.ok(await p.evaluate(()=>curves.length>=3&&scrollY===0));
+  assert.ok(await p.evaluate(()=>!deck.coasting),"a cancelled touch is not a throw");
   await p.tap("#p-voices");
+  await send("touchStart",finger(.9));
+  for(const t of [.96,1.02,1.08,1.14])await send("touchMove",finger(t));
+  await send("touchEnd");
+  await p.waitForFunction(()=>deck.coasting&&deck.liveRPM()>0&&deck.clock>deck.ramp.start);
+  const end=await p.evaluate(()=>deck.ramp.end);
+  await p.tap("#p-pads button:nth-child(2)");
+  assert.equal(await p.evaluate(()=>deck.ramp.end),end);
+  assert.equal(await p.textContent("#p-ring-read"),"02");
+  await send("touchStart",finger(.65));
+  assert.ok(await p.evaluate(()=>deck.grip.caught&&!deck.coasting&&deck.liveRPM()===0));
+  // Grab and throw backwards without releasing between the two gestures.
+  for(const t of [.6,.55,.5,.45])await send("touchMove",finger(t));
+  await send("touchEnd");
+  assert.ok(await p.evaluate(()=>deck.coasting&&deck.liveRPM()<0&&!deck.running));
+  await send("touchStart",finger(.74));
+  await send("touchEnd");
+  assert.ok(await p.evaluate(()=>!deck.ramp&&!deck.node&&deck.liveRPM()===0));
+  assert.equal(await p.textContent("#p-ring-read"),"02");
+  await p.tap("#p-pads button:nth-child(3)");
+  console.log("Touch throw across noon, ring change, catch and immediate reverse throw OK");
   await p.tap("#p-play");
   await p.waitForFunction(()=>deck.running);
   await send("touchStart",finger(.68));
@@ -276,6 +388,7 @@ async function mobile(b){
 (async()=>{
   const b=await chromium.launch({channel:"chrome",headless:true,chromiumSandbox:true});
   try{
+    await freeSpin(b);
     await inertia(b);
     await desktop(b);
     await mobile(b);
